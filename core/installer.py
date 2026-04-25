@@ -1,0 +1,248 @@
+"""Dependency management: install missing packages from a pinned requirements list.
+
+The previous version included an auto-update path (kill_other_python +
+pip install --upgrade) which broke insightface/onnxruntime above
+Python 3.10.11. Auto-update is removed; only the first-run installer
+remains, and only installs versions pinned in requirements.txt.
+"""
+
+import subprocess
+import sys
+import importlib
+import json
+import threading
+import queue
+from pathlib import Path
+from datetime import datetime
+from typing import List, Tuple, Optional
+import logging
+
+_logger = logging.getLogger("PhotoSortAI.installer")
+
+# (importable_name, pip_install_spec). Version pins must match requirements.txt.
+REQUIRED: List[Tuple[str, str]] = [
+    ("customtkinter",  "customtkinter==5.2.2"),
+    ("open_clip",      "open-clip-torch==2.24.0"),
+    ("insightface",    "insightface==0.7.3"),
+    ("cv2",            "opencv-python-headless==4.10.0.84"),
+    ("numpy",          "numpy==1.26.4"),
+    ("PIL",            "Pillow==10.4.0"),
+    ("sklearn",        "scikit-learn==1.5.0"),
+    ("faiss",          "faiss-cpu==1.8.0"),
+    ("imagehash",      "imagehash==4.3.1"),
+    ("piexif",         "piexif==1.1.3"),
+    ("psutil",         "psutil==5.9.8"),
+]
+
+TORCH_CUDA_SPEC = ["torch==2.5.1", "torchvision==0.20.1"]
+TORCH_CUDA_INDEX = "https://download.pytorch.org/whl/cu121"
+ONNX_GPU_SPEC = "onnxruntime-gpu==1.17.1"
+PIP_TIMEOUT_SEC = 600
+PIP_LIST_TIMEOUT_SEC = 30
+
+
+def check_torch_cuda() -> bool:
+    try:
+        import torch
+        if torch.cuda.is_available():
+            _logger.info(f"  Torch {torch.__version__} with CUDA OK")
+            return True
+        if "+cpu" in torch.__version__:
+            _logger.warning(f"  Torch {torch.__version__} is CPU-only")
+            return False
+        return True
+    except ImportError:
+        return False
+
+
+def check_onnx_gpu() -> bool:
+    try:
+        import onnxruntime
+        return "CUDAExecutionProvider" in onnxruntime.get_available_providers()
+    except ImportError:
+        return False
+
+
+def find_missing_deps() -> List[Tuple[str, str]]:
+    """Return [(module, install_spec), ...] for missing or non-GPU packages."""
+    missing: List[Tuple[str, str]] = []
+    for mod, spec in REQUIRED:
+        try:
+            importlib.import_module(mod)
+            _logger.info(f"  OK: {mod}")
+        except ImportError:
+            _logger.warning(f"  MISSING: {mod} ({spec})")
+            missing.append((mod, spec))
+
+    need_cuda_torch = False
+    try:
+        importlib.import_module("torch")
+        importlib.import_module("torchvision")
+        if not check_torch_cuda():
+            need_cuda_torch = True
+    except ImportError:
+        need_cuda_torch = True
+
+    need_onnx_gpu = False
+    try:
+        importlib.import_module("onnxruntime")
+        if not check_onnx_gpu():
+            need_onnx_gpu = True
+    except ImportError:
+        missing.append(("onnxruntime", ONNX_GPU_SPEC))
+
+    if need_cuda_torch:
+        missing.insert(0, ("torch+torchvision", "CUDA_TORCH"))
+    if need_onnx_gpu:
+        missing.append(("onnxruntime-gpu", "ONNX_GPU"))
+
+    return missing
+
+
+def _build_pip_command(spec: str) -> List[str]:
+    if spec == "CUDA_TORCH":
+        return [sys.executable, "-m", "pip", "install", "--user",
+                "--no-warn-script-location", *TORCH_CUDA_SPEC,
+                "--index-url", TORCH_CUDA_INDEX]
+    if spec == "ONNX_GPU":
+        return [sys.executable, "-m", "pip", "install", "--user",
+                "--no-warn-script-location", ONNX_GPU_SPEC]
+    return [sys.executable, "-m", "pip", "install", "--user",
+            "--no-warn-script-location", spec]
+
+
+def install_with_ui(missing: List[Tuple[str, str]]):
+    """Show Tkinter progress window and install packages in background thread."""
+    import os
+    import tkinter as tk
+    from tkinter import ttk
+
+    msg_queue: queue.Queue = queue.Queue()
+    root = tk.Tk()
+    root.title("PhotoSort AI – Installing Dependencies")
+    root.geometry("560x210")
+    root.resizable(False, False)
+    root.configure(bg="#1a1a2e")
+
+    tk.Label(root, text="PhotoSort AI v3", font=("Segoe UI", 16, "bold"),
+             fg="#e0e0e0", bg="#1a1a2e").pack(pady=(15, 5))
+    status_var = tk.StringVar(value="Preparing installation...")
+    tk.Label(root, textvariable=status_var, font=("Segoe UI", 10),
+             fg="#a0a0c0", bg="#1a1a2e").pack(pady=(0, 4))
+    detail_var = tk.StringVar(value="")
+    tk.Label(root, textvariable=detail_var, font=("Segoe UI", 8),
+             fg="#606080", bg="#1a1a2e").pack(pady=(0, 6))
+    style = ttk.Style()
+    style.theme_use("default")
+    style.configure("install.Horizontal.TProgressbar",
+                    troughcolor="#2a2a4a", background="#4ecca3", thickness=22)
+    bar = ttk.Progressbar(root, length=480, mode="determinate",
+                          style="install.Horizontal.TProgressbar",
+                          maximum=len(missing) * 100)
+    bar.pack(pady=(0, 5))
+    pct_var = tk.StringVar(value="0%")
+    tk.Label(root, textvariable=pct_var, font=("Segoe UI", 9),
+             fg="#808090", bg="#1a1a2e").pack()
+    root.update()
+
+    install_done = threading.Event()
+    install_result = {"failed": [], "success": True}
+
+    def pip_worker():
+        failed: List[str] = []
+        for i, (mod, spec) in enumerate(missing):
+            display = spec if spec not in ("CUDA_TORCH", "ONNX_GPU") else mod
+            msg_queue.put(("status", f"Installing {display}  ({i+1}/{len(missing)})"))
+            msg_queue.put(("bar", i * 100))
+            msg_queue.put(("pct", int((i / len(missing)) * 100)))
+            _logger.info(f"  Installing {display} ({i+1}/{len(missing)})...")
+
+            cmd = _build_pip_command(spec)
+            proc: Optional[subprocess.Popen] = None
+            try:
+                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT, text=True,
+                                        bufsize=1, encoding="utf-8", errors="replace")
+                for line in proc.stdout:
+                    line = line.strip()
+                    if line:
+                        _logger.info(f"    pip: {line}")
+                        if any(k in line for k in ("Downloading", "%", "Installing")):
+                            msg_queue.put(("detail", line[:80]))
+                proc.wait(timeout=PIP_TIMEOUT_SEC)
+                if proc.returncode != 0:
+                    _logger.error(f"  FAILED {display} (exit {proc.returncode})")
+                    failed.append(display)
+                else:
+                    _logger.info(f"  OK: {display}")
+                    msg_queue.put(("detail", f"{display} installed"))
+            except subprocess.TimeoutExpired:
+                if proc is not None:
+                    proc.kill()
+                failed.append(display)
+            except Exception as ex:
+                _logger.error(f"  EXCEPTION {display}: {ex}")
+                failed.append(display)
+
+        msg_queue.put(("bar", len(missing) * 100))
+        msg_queue.put(("pct", 100))
+        install_result["failed"] = failed
+        install_result["success"] = len(failed) == 0
+        install_done.set()
+
+    def poll():
+        try:
+            while True:
+                kind, val = msg_queue.get_nowait()
+                if kind == "status":
+                    status_var.set(val)
+                elif kind == "detail":
+                    detail_var.set(val)
+                elif kind == "bar":
+                    bar["value"] = val
+                elif kind == "pct":
+                    pct_var.set(f"{val}%")
+        except queue.Empty:
+            pass
+
+        if install_done.is_set():
+            if install_result["success"]:
+                status_var.set("All packages installed! Restarting...")
+                _logger.info("All dependencies installed. Restarting...")
+                root.after(1500, lambda: (root.destroy(),
+                    os.execv(sys.executable, [sys.executable] + sys.argv)))
+            else:
+                fl = ", ".join(install_result["failed"])
+                status_var.set(f"Failed: {fl}")
+                _logger.error(f"Failed packages: {install_result['failed']}")
+                root.after(8000, root.destroy)
+        else:
+            root.after(100, poll)
+
+    threading.Thread(target=pip_worker, daemon=True).start()
+    root.after(100, poll)
+    root.mainloop()
+
+    if not install_result["success"]:
+        input("FEHLER - siehe photosort_ai.log. Enter zum Beenden...")
+        sys.exit(1)
+
+
+# ─── Backup helpers (kept for diagnostics; auto-update removed) ──────────
+
+def backup_packages(backup_dir: Path) -> Path:
+    """Save pip freeze to backup_config folder. Returns backup file path."""
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now().strftime("%Y-%m-%d_%H-%M")
+    path = backup_dir / f"packages_{ts}.txt"
+    result = subprocess.run([sys.executable, "-m", "pip", "freeze"],
+                            capture_output=True, text=True)
+    path.write_text(result.stdout, encoding="utf-8")
+    _logger.info(f"Package backup saved: {path}")
+    return path
+
+
+def list_backups(backup_dir: Path) -> List[Path]:
+    if not backup_dir.exists():
+        return []
+    return sorted(backup_dir.glob("packages_*.txt"), reverse=True)[:5]

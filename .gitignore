@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environment
+venv/
+.venv/
+env/
+
+# KI-Modelle (werden beim Start auto-geladen, ~2.5 GB)
+models/
+
+# Nutzerdaten / User data
+projects/
+restore_logs/
+
+# Logs & Datenbanken
+*.log
+*.db
+errorlog.log
+errorlog.log.*
+
+# IDE
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Temporäre Dateien
+*.tmp
+*.bak
