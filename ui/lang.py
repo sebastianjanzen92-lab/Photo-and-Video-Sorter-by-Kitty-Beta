@@ -18,6 +18,11 @@ LANG = {
         "tab_integrity": "Integrity",
         "tab_statistics": "Statistics",
 
+        # Common
+        "btn_export_csv": "Export CSV",
+        "btn_export_xlsx": "Export XLSX",
+        "threshold_label": "Threshold:",
+
         # Sort page
         "sort_ref_title": "1) Reference Structure (sorted)",
         "sort_unsorted_title": "2) Unsorted Media",
@@ -31,6 +36,9 @@ LANG = {
         "sort_btn_index": "Index",
         "sort_tooltip_index": "Index all media in reference folder",
         "sort_tooltip_threshold": "Minimum similarity score for matching (default: 75%)",
+        "sort_btn_per_folder": "Per-Folder Threshold",
+        "sort_per_folder_title": "Per-Folder Similarity Threshold",
+        "sort_per_folder_hint": "Override the global threshold for individual folders (0.50–0.99). Empty = use global.",
         "sort_log_no_project": "Select a project and reference folder first.",
         "sort_log_paused": "Paused.",
         "sort_log_resumed": "Resumed.",
@@ -112,6 +120,10 @@ LANG = {
         "integ_export_tooltip": "Export sha256sum-compatible checksum file for archival (M-Disc)",
         "integ_log_select": "Select a folder first.",
         "integ_log_stopping": "Stopping...",
+        "integ_btn_repair": "Repair",
+        "integ_repair_tooltip": "Repair failed files (PIL+piexif for images, ffmpeg for videos). Output to <folder>/_repaired/",
+        "integ_log_no_failed": "No failed files to repair.",
+        "integ_log_no_ffmpeg": "ffmpeg not found in PATH - video repair will be skipped.",
 
         # Statistics page
         "stats_title": "Project Statistics",
@@ -121,6 +133,20 @@ LANG = {
         "stats_export_tooltip": "Export statistics as standalone HTML file",
         "stats_placeholder": "Select a project and click Refresh to view statistics.",
         "stats_no_project": "No project loaded.",
+
+        # Persons page
+        "tab_persons": "Persons",
+        "persons_title": "Face Recognition – Name Persons",
+        "persons_hint": "Each card shows a cluster of similar faces. Enter a name and click Save.",
+        "persons_btn_refresh": "Refresh",
+        "persons_btn_save": "Save",
+        "persons_btn_clear": "Clear",
+        "persons_no_clusters": "No face clusters found. Index reference folder first.",
+        "persons_no_project": "No project loaded.",
+        "persons_cluster_label": "Cluster",
+        "persons_photos_label": "photos",
+        "persons_named_label": "Named persons:",
+        "persons_save_ok": "Persons saved.",
     },
 
     "de": {
@@ -138,6 +164,11 @@ LANG = {
         "tab_integrity": "Integrität",
         "tab_statistics": "Statistiken",
 
+        # Common
+        "btn_export_csv": "CSV exportieren",
+        "btn_export_xlsx": "XLSX exportieren",
+        "threshold_label": "Schwellwert:",
+
         # Sort page
         "sort_ref_title": "1) Referenzstruktur (sortiert)",
         "sort_unsorted_title": "2) Unsortierte Medien",
@@ -151,6 +182,9 @@ LANG = {
         "sort_btn_index": "Indizieren",
         "sort_tooltip_index": "Alle Medien im Referenzordner indizieren",
         "sort_tooltip_threshold": "Mindest-Ähnlichkeitswert für Treffer (Standard: 75%)",
+        "sort_btn_per_folder": "Schwellwert pro Ordner",
+        "sort_per_folder_title": "Schwellwert pro Ordner",
+        "sort_per_folder_hint": "Globalen Schwellwert pro Ordner überschreiben (0,50–0,99). Leer = global verwenden.",
         "sort_log_no_project": "Bitte Projekt und Referenzordner auswählen.",
         "sort_log_paused": "Pausiert.",
         "sort_log_resumed": "Fortgesetzt.",
@@ -232,6 +266,10 @@ LANG = {
         "integ_export_tooltip": "sha256sum-kompatible Prüfsummendatei exportieren (M-Disc)",
         "integ_log_select": "Bitte zuerst einen Ordner auswählen.",
         "integ_log_stopping": "Wird gestoppt...",
+        "integ_btn_repair": "Reparieren",
+        "integ_repair_tooltip": "Defekte Dateien reparieren (PIL+piexif für Bilder, ffmpeg für Videos). Ausgabe in <Ordner>/_repaired/",
+        "integ_log_no_failed": "Keine defekten Dateien zum Reparieren.",
+        "integ_log_no_ffmpeg": "ffmpeg nicht im PATH gefunden - Videoreparatur wird übersprungen.",
 
         # Statistics page
         "stats_title": "Projektstatistiken",
@@ -241,5 +279,19 @@ LANG = {
         "stats_export_tooltip": "Statistiken als eigenständige HTML-Datei exportieren",
         "stats_placeholder": "Projekt auswählen und Aktualisieren klicken.",
         "stats_no_project": "Kein Projekt geladen.",
+
+        # Persons page
+        "tab_persons": "Personen",
+        "persons_title": "Gesichtserkennung – Personen benennen",
+        "persons_hint": "Jede Karte zeigt einen Cluster ähnlicher Gesichter. Name eingeben und Speichern klicken.",
+        "persons_btn_refresh": "Aktualisieren",
+        "persons_btn_save": "Speichern",
+        "persons_btn_clear": "Löschen",
+        "persons_no_clusters": "Keine Gesichts-Cluster gefunden. Zuerst Referenzordner indizieren.",
+        "persons_no_project": "Kein Projekt geladen.",
+        "persons_cluster_label": "Cluster",
+        "persons_photos_label": "Fotos",
+        "persons_named_label": "Benannte Personen:",
+        "persons_save_ok": "Personen gespeichert.",
     },
 }

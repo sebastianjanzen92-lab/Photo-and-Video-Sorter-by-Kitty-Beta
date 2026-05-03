@@ -32,7 +32,10 @@ PhotoSort AI analysiert deine Fotos und Videos mit CLIP + Gesichtserkennung und 
       <img src="docs/screenshot_statistics.png" width="380"/><br/>
       <sub><b>Statistiken</b> — Projektübersicht & HTML-Report</sub>
     </td>
-    <td></td>
+    <td align="center">
+      <img src="docs/screenshot_persons.png" width="380"/><br/>
+      <sub><b>Personen</b> — Gesichtscluster benennen</sub>
+    </td>
   </tr>
 </table>
 
@@ -42,15 +45,15 @@ PhotoSort AI analysiert deine Fotos und Videos mit CLIP + Gesichtserkennung und 
 
 - **Kein manuelles Sortieren mehr** — du zeigst der App einmal deine Referenzordner, sie lernt dein Schema
 - **Lokal & privat** — alle KI-Modelle laufen auf deinem Rechner, keine Daten verlassen das Gerät
-- **Fotos & Videos** — inkl. Duplikatserkennung, EXIF-Verwaltung und Integritätsprüfung
+- **Fotos & Videos** — inkl. Duplikatserkennung, EXIF-Verwaltung, Integritätsprüfung und Gesichtserkennung
 
 ---
 
 ## Voraussetzungen
 
-- Python 3.10+
+- Python 3.10.11 (exakt — [Download](https://www.python.org/downloads/release/python-31011/))
 - Windows 10/11
-- NVIDIA GPU optional (beschleunigt die Indexierung massiv)
+- NVIDIA GPU optional (beschleunigt die Indexierung ~5–10×)
 
 ---
 
@@ -68,7 +71,7 @@ Doppelklick auf start.bat
 
 **Manuell:**
 ```bash
-python photosort_ai.py
+py -3.10 photosort_ai.py
 ```
 
 Beim ersten Start werden alle Abhängigkeiten automatisch installiert (PyTorch ~2 GB, InsightFace ~500 MB). Dauer: ca. 5–15 Min je nach Verbindung.
@@ -88,23 +91,57 @@ Beim ersten Start werden alle Abhängigkeiten automatisch installiert (PyTorch ~
 
 ## Features
 
-- **KI-Sortierung** — CLIP ViT-B/32 + FAISS Vektorsuche + Gesichtserkennung (InsightFace buffalo_l)
-- **Duplikaterkennung** — SHA256 + pHash, mit Wiederherstellungsoption
-- **EXIF-Verwaltung** — Metadaten lesen, bearbeiten, löschen (GPS, Gerätedaten, Zeitstempel)
-- **Integritätsprüfung** — erkennt beschädigte Dateien via Prüfsummen
-- **Statistiken** — Übersicht über sortierte Dateien, Trefferquoten, Verteilung + HTML-Export
+### KI-Sortierung
+CLIP ViT-B/32 + FAISS Vektorsuche + InsightFace Gesichtserkennung. Komposit-Scoring: Zentroid-Ähnlichkeit (50%), Top-k Voting (30%), Gesichtsabgleich (15%), Text-Prompts (5%). Schwellwert pro Ordner konfigurierbar.
+
+### Duplikaterkennung
+SHA256 (exakt) und pHash (visuell). Referenzbasiert oder qualitätsbasiert. Vollständige Wiederherstellung aus JSON-Logs.
+
+### EXIF-Verwaltung
+Selektive Löschung von GPS, Geräteinfos, Zeitstempeln und Kameraeinstellungen. Doppelte Bestätigung. Permanent und sicher.
+
+### Integritätsprüfung
+SHA256 + Lesbarkeit + Magic-Byte-Validierung. Prüfsummen-Export (`sha256sum`-kompatibel). Automatische Reparatur via PIL/ffmpeg.
+
+### Statistiken & Export
+Projektübersicht mit Ordnerverteilung. Eigenständiger HTML-Report. CSV- und XLSX-Export für alle Operationen.
+
+### Personen
+Gesichtscluster-Grid. Erkannte Personen benennen. Gesichts-Embeddings verbessern die Sortiergenauigkeit.
+
+### Auto-Tagging
+CLIP Zero-Shot-Klassifikation über 50+ Tags (Szenen, Personen, Tiere, Events, Essen, Objekte). XMP-Sidecar-Ausgabe.
+
+### Adaptiver Ressourcen-Monitor
+Echtzeit-Überwachung von CPU/RAM/VRAM. Automatische Skalierung von Workern, Batchgröße und Queue-Tiefe. Cooldown bei kritischen Events.
 
 ---
 
-## Roadmap / TODO
+## Architektur
 
-Feedback und Ideen sind ausdrücklich willkommen!
+```
+io_reader (Thread)  →  prefetch_q  →  gpu_processor (Thread)  →  result_q  →  cpu_processor
+```
+
+Multi-Thread-Pipeline mit adaptiver Ressourcenverwaltung. RAM-first SQLite-Datenbank. Details im [Architektur-Wiki](docs/wiki/Architecture.md).
+
+---
+
+## Roadmap
 
 - [ ] macOS-Support
 - [ ] Batch-Export-Report als CSV/Excel
 - [ ] Drag & Drop für Referenzordner
-- [ ] Konfigurierbarer Ähnlichkeits-Schwellwert per Ordner
 - [ ] Installer / One-click EXE
+
+---
+
+## Dokumentation
+
+- [FAQ](FAQ.md)
+- [Changelog](CHANGELOG.md)
+- [Wiki](docs/wiki/Home.md)
+- [Mitmachen](CONTRIBUTING.md)
 
 ---
 

@@ -27,6 +27,7 @@ import logging
 _logger = logging.getLogger("PhotoSortAI.pipeline")
 
 from core.mixins import PausableWorker
+from core.magic_bytes import validate_image
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tiff", ".webp"}
 VIDEO_EXTS = {".mp4", ".avi", ".mov", ".mkv", ".wmv", ".flv", ".webm"}
@@ -200,6 +201,15 @@ class IndexingPipeline(PausableWorker):
                     self._bump_skipped()
                     continue
                 try:
+                    # Magic-byte check: skip files with mismatched header
+                    ok, declared, actual = validate_image(img_path)
+                    if not ok:
+                        _logger.warning(
+                            f"io_reader skip {img_path.name}: magic mismatch "
+                            f"(declared={declared}, actual={actual or 'unknown'})"
+                        )
+                        self._bump_skipped()
+                        continue
                     pil_img = Image.open(img_path).convert("RGB")
                     rel = str(img_path.parent.relative_to(self.ref_base))
                     batch_pil.append(pil_img)

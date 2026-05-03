@@ -11,6 +11,7 @@ from datetime import datetime
 import logging
 
 from core.pipeline import IMAGE_EXTS, VIDEO_EXTS, CHUNK_SIZE
+from core.magic_bytes import validate_image
 
 _logger = logging.getLogger("PhotoSortAI.integrity")
 
@@ -77,6 +78,12 @@ class IntegrityChecker:
 
                 ext = f.suffix.lower()
                 if ext in IMAGE_EXTS:
+                    # Magic-byte check: catch misnamed/destroyed-header files early
+                    ok, declared, actual = validate_image(f)
+                    if not ok:
+                        raise ValueError(
+                            f"magic mismatch: declared={declared}, actual={actual or 'unknown'}"
+                        )
                     img = Image.open(f)
                     img.load()
                     img.close()

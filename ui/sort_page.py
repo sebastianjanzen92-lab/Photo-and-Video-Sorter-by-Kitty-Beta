@@ -1,4 +1,4 @@
-"""Page 1 – Sorting: Reference indexing, unsorted media sorting, progress display."""
+"""Page 1 - Sorting: Reference indexing, unsorted media sorting, progress display."""
 
 import os
 import shutil
@@ -14,6 +14,7 @@ import logging
 from ui.tooltip import Tooltip
 from core.pipeline import IndexingPipeline, scan_media, compute_sha256, VIDEO_EXTS
 from core.faiss_index import FAISSIndex, W_CENTROID, W_VOTING, W_FACE, W_TEXT
+from core.tagger import AutoTagger
 
 _logger = logging.getLogger("PhotoSortAI.sort")
 
@@ -101,6 +102,9 @@ class SortPage:
         self.thr_label.pack(side="left")
         self.threshold_slider.configure(command=lambda v: self.thr_label.configure(text=f"{int(v)}%"))
         self._tt_threshold = Tooltip(self.threshold_slider, t["sort_tooltip_threshold"])
+        self.btn_per_folder = ctk.CTkButton(thr_frame, text=t["sort_btn_per_folder"],
+                                             width=160, command=self._open_per_folder_dialog)
+        self.btn_per_folder.pack(side="left", padx=10)
 
         # Buttons: Start / Pause / Stop
         btn_frame = ctk.CTkFrame(self.parent, fg_color="transparent")
@@ -124,9 +128,24 @@ class SortPage:
         self.progress_label = ctk.CTkLabel(self.parent, text="", font=("Segoe UI", 10))
         self.progress_label.pack(anchor="e", padx=10)
 
+        # Export buttons
+        export_row = ctk.CTkFrame(self.parent, fg_color="transparent")
+        export_row.pack(fill="x", padx=10, pady=(5, 0))
+        self.btn_sort_export_csv = ctk.CTkButton(export_row, text=t["btn_export_csv"],
+                                                  width=120, state="disabled",
+                                                  command=lambda: self._export_sort("csv"))
+        self.btn_sort_export_csv.pack(side="left", padx=(0, 5))
+        self.btn_sort_export_xlsx = ctk.CTkButton(export_row, text=t["btn_export_xlsx"],
+                                                   width=120, state="disabled",
+                                                   command=lambda: self._export_sort("xlsx"))
+        self.btn_sort_export_xlsx.pack(side="left")
+
         # Log panel
         self.log_box = ctk.CTkTextbox(self.parent, height=180, font=("Consolas", 10))
         self.log_box.pack(fill="both", expand=True, padx=10, pady=(5, 10))
+
+        # Track per-file results for CSV/XLSX export
+        self._last_sort_rows = []
 
     def log(self, text: str):
         ts = time.strftime("%H:%M:%S")
@@ -162,7 +181,7 @@ class SortPage:
             self.threshold_var.set(config["threshold"])
             self.thr_label.configure(text=f"{config['threshold']}%")
 
-    # ─── Browse ──────────────────────────────────────────────────────────
+    # --- Browse ----------------------------------------------------------
 
     def _browse_ref(self):
         d = filedialog.askdirectory(title="Select Reference Folder")
@@ -202,7 +221,7 @@ class SortPage:
         images, videos = scan_media(d)
         self.uns_info.configure(text=f"{len(images)} images, {len(videos)} videos to sort")
 
-    # ─── Index ───────────────────────────────────────────────────────────
+    # --- Index -----------------------------------------------------------
 
     def _start_index(self):
         if not self.mw.photo_db or not self.ref_var.get():
@@ -254,6 +273,9 @@ class SortPage:
             # Face Clustering mit DBSCAN
             self._run_face_clustering()
 
+            # CLIP Auto-Tagging
+            self._run_auto_tagging()
+
             self._scan_ref()
 
         t = threading.Thread(target=run, daemon=True)
@@ -268,7 +290,7 @@ class SortPage:
         all_faces = photo_faces + video_faces
 
         if len(all_faces) < 3:
-            self.log(f"  Only {len(all_faces)} faces – skipping clustering.")
+            self.log(f"  Only {len(all_faces)} faces - skipping clustering.")
             return
 
         embeddings = [emb for _, _, emb in all_faces]
@@ -288,6 +310,10 @@ class SortPage:
 
         self.mw.photo_db.update_face_clusters(photo_assignments)
         self.mw.video_db.update_face_clusters(video_assignments)
+
+        # Face-Thumbnails (Top 5 pro Cluster) extrahieren und cachen
+        self._save_face_thumbnails(all_faces, labels, photo_count)
+
         self.mw.photo_db.flush_to_disk()
         self.mw.video_db.flush_to_disk()
 
@@ -296,8 +322,96 @@ class SortPage:
         self.log(f"Face clustering done: {n_clusters} clusters, "
                  f"{n_noise} noise, {len(all_faces)} total faces")
 
+    def _save_face_thumbnails(self, all_faces: list, labels: list, photo_count: int):
+        """Für jeden Cluster die 5 besten Face-Crops als JPEG speichern."""
+        import cv2
+        import numpy as np
+        from PIL import Image
+
+        ref_base = self.mw.get_ref_base()
+        if not ref_base:
+            self.log("  Face thumbnails: kein ref_base – übersprungen.")
+            return
+
+        proj_dir = self.mw.get_project_dir()
+        thumb_dir = proj_dir / "face_thumbs"
+        thumb_dir.mkdir(exist_ok=True)
+
+        # Cluster → Liste von file_paths aufbauen (max. 5, noise=-1 skip)
+        from collections import defaultdict
+        cluster_files: dict = defaultdict(list)
+        for i, (fp, _, _) in enumerate(all_faces):
+            lbl = labels[i]
+            if lbl < 0:
+                continue
+            if len(cluster_files[lbl]) < 5:
+                db = self.mw.photo_db if i < photo_count else self.mw.video_db
+                cluster_files[lbl].append((fp, db))
+
+        CROP_SIZE = 120
+
+        for cluster_id, entries in cluster_files.items():
+            saved_paths = []
+            for idx, (rel_path, db) in enumerate(entries):
+                # Absoluten Pfad aufbauen
+                p = ref_base / rel_path
+                if not p.exists():
+                    p2 = ref_base.parent / rel_path
+                    if not p2.exists():
+                        continue
+                    p = p2
+
+                try:
+                    try:
+                        from PIL import Image as _PIL
+                        import numpy as _np
+                        img_bgr = cv2.cvtColor(_np.array(_PIL.open(str(p)).convert("RGB")), cv2.COLOR_RGB2BGR)
+                    except Exception:
+                        continue
+                    faces = self.mw.ai.face_app.get(img_bgr)
+                    if not faces:
+                        continue
+                    # Größtes Gesicht nehmen
+                    face = max(faces,
+                               key=lambda f: (f.bbox[2]-f.bbox[0]) * (f.bbox[3]-f.bbox[1]))
+                    x1, y1, x2, y2 = [int(v) for v in face.bbox]
+                    # Etwas Padding
+                    pad = int(max(x2-x1, y2-y1) * 0.2)
+                    h, w = img_bgr.shape[:2]
+                    x1 = max(0, x1 - pad)
+                    y1 = max(0, y1 - pad)
+                    x2 = min(w, x2 + pad)
+                    y2 = min(h, y2 + pad)
+                    crop = img_bgr[y1:y2, x1:x2]
+                    crop = cv2.resize(crop, (CROP_SIZE, CROP_SIZE), interpolation=cv2.INTER_LANCZOS4)
+                    out_path = thumb_dir / f"cluster_{cluster_id}_{idx}.jpg"
+                    cv2.imwrite(str(out_path), crop, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                    saved_paths.append(str(out_path))
+                except Exception as e:
+                    _logger.debug(f"Face crop failed ({rel_path}): {e}")
+
+            if saved_paths:
+                self.mw.photo_db.save_cluster_thumbnails(cluster_id, saved_paths)
+                self.mw.video_db.save_cluster_thumbnails(cluster_id, saved_paths)
+
+        self.log(f"  Face thumbnails saved: {len(cluster_files)} clusters → {thumb_dir.name}/")
+
+    def _run_auto_tagging(self, write_xmp: bool = False):
+        """CLIP Zero-Shot Tagging für alle indizierten Medien."""
+        self.log("Running CLIP auto-tagging...")
+        try:
+            tagger = AutoTagger(self.mw.ai, log_fn=self.log)
+            count = tagger.run_batch(
+                self.mw.photo_db, self.mw.video_db, write_xmp=write_xmp)
+            self.mw.photo_db.flush_to_disk()
+            self.mw.video_db.flush_to_disk()
+            self.log(f"Auto-tagging done: {count} media tagged.")
+        except Exception as e:
+            self.log(f"  Auto-tagging error: {e}")
+            _logger.exception("Auto-tagging failed")
+
     def _build_face_cluster_map(self) -> dict:
-        """Build cluster_id → top-level folder mapping by majority vote."""
+        """Build cluster_id -> top-level folder mapping by majority vote."""
         rows = self.mw.photo_db.get_face_cluster_assignments()
         rows += self.mw.video_db.get_face_cluster_assignments()
 
@@ -316,7 +430,7 @@ class SortPage:
 
         return result
 
-    # ─── Sort ────────────────────────────────────────────────────────────
+    # --- Sort ------------------------------------------------------------
 
     @staticmethod
     def _safe_move(src: Path, target_dir: Path) -> Path:
@@ -358,19 +472,20 @@ class SortPage:
 
             # 2. Top-Level Folder ermitteln
             top_folders = set()
-            for folder, _, _ in all_embs:
+            for entry in all_embs:
+                folder = entry[0]
                 top = folder.replace("\\", "/").strip("/").split("/")[0]
                 if top:
                     top_folders.add(top)
 
-            # 3. Text Embeddings für Folder generieren
+            # 3. Text Embeddings fuer Folder generieren
             self.log(f"Generating text embeddings for {len(top_folders)} folders...")
             text_embs = self.mw.ai.generate_folder_text_embeddings(list(top_folders))
 
             # 4. Face Cluster Map bauen
             face_cluster_map = self._build_face_cluster_map()
             if face_cluster_map:
-                self.log(f"Face cluster map: {len(face_cluster_map)} clusters → folders")
+                self.log(f"Face cluster map: {len(face_cluster_map)} clusters -> folders")
 
             # 5. Enhanced FAISS Index bauen
             faiss_idx = FAISSIndex()
@@ -383,13 +498,14 @@ class SortPage:
             all_files = images + videos
             total = len(all_files)
             self.log(f"Sorting {total} files (threshold={int(threshold*100)}%, "
-                     f"score = centroid×{W_CENTROID} + voting×{W_VOTING} "
-                     f"+ face×{W_FACE} + text×{W_TEXT})")
+                     f"score = centroid*{W_CENTROID} + voting*{W_VOTING} "
+                     f"+ face*{W_FACE} + text*{W_TEXT})")
 
             matched = 0
             nach = 0
             errors = 0
             start = time.time()
+            sort_rows = []
 
             for i, f in enumerate(all_files):
                 if self._stop_event.is_set():
@@ -397,6 +513,8 @@ class SortPage:
                 self._pause_event.wait()
 
                 is_video = f.suffix.lower() in VIDEO_EXTS
+                row = {"file": f.name, "target_folder": "", "score": 0.0,
+                       "matched": False, "status": "OK", "error": ""}
                 try:
                     if is_video:
                         clip_emb, face_emb = self.mw.ai.process_video(str(f))
@@ -407,13 +525,18 @@ class SortPage:
                     score, folder, detail_scores = faiss_idx.search_combined(
                         clip_emb, face_emb, k=10)
 
-                    if score >= threshold and folder:
+                    # Per-folder threshold override (falls back to global)
+                    eff_threshold = self._effective_threshold(folder, threshold)
+                    if score >= eff_threshold and folder:
                         target_dir = output_dir / folder
                         matched += 1
+                        row["matched"] = True
                     else:
                         target_dir = output_dir / "Nachsortieren"
                         folder = "Nachsortieren"
                         nach += 1
+                    row["target_folder"] = folder
+                    row["score"] = round(float(score), 4)
 
                     # Compute SHA256 before move
                     src_hash = compute_sha256(str(f))
@@ -424,12 +547,16 @@ class SortPage:
                     # Verify after move
                     dst_hash = compute_sha256(str(dest))
                     if src_hash and dst_hash and src_hash != dst_hash:
-                        self.log(f"  VERIFY FAILED: {f.name} → hash mismatch!")
+                        self.log(f"  VERIFY FAILED: {f.name} -> hash mismatch!")
                         errors += 1
+                        row["status"] = "VERIFY_FAILED"
 
                 except Exception as e:
                     self.log(f"  Error: {f.name}: {e}")
                     errors += 1
+                    row["status"] = "ERROR"
+                    row["error"] = str(e)
+                sort_rows.append(row)
 
                 elapsed = time.time() - start
                 rate = (i + 1) / elapsed if elapsed > 0 else 0
@@ -437,11 +564,15 @@ class SortPage:
                 eta = time.strftime("%H:%M:%S", time.gmtime(remaining))
                 self._update_progress(
                     i + 1, total,
-                    f"{f.name} → {folder} ({int(score*100)}%) | ETA {eta}")
+                    f"{f.name} -> {folder} ({int(score*100)}%) | ETA {eta}")
 
             duration = time.strftime("%H:%M:%S", time.gmtime(time.time() - start))
             self.log(f"Sorting complete: {matched} matched, {nach} Nachsortieren, "
                      f"{errors} errors, duration {duration}")
+
+            self._last_sort_rows = sort_rows
+            self.mw.tk_call(self.btn_sort_export_csv.configure, state="normal")
+            self.mw.tk_call(self.btn_sort_export_xlsx.configure, state="normal")
 
             self._export_sort_report(matched, nach, errors, duration, total)
 
@@ -465,6 +596,7 @@ class SortPage:
         self.btn_idx.configure(text=t["sort_btn_index"])
         self._tt_idx.update_text(t["sort_tooltip_index"])
         self._tt_threshold.update_text(t["sort_tooltip_threshold"])
+        self.btn_per_folder.configure(text=t["sort_btn_per_folder"])
         # Pause/Resume: keep correct label depending on state
         if self._pause_event.is_set():
             self.btn_pause.configure(text=t["sort_btn_pause"])
@@ -515,21 +647,45 @@ class SortPage:
 
         ctk.CTkButton(dialog, text="Later", command=close).pack(pady=10)
 
-    def _export_sort_report(self, matched: int, nach: int, errors: int,
-                            duration: str, total: int):
-        """Save sort report to project folder."""
-        proj = self.mw.get_project_dir()
-        if not proj:
+    def _list_top_folders(self) -> list:
+        """Top-level folders from reference (DB-backed, fallback to filesystem)."""
+        folders = set()
+        try:
+            for src in (self.mw.photo_db, self.mw.video_db):
+                if not src:
+                    continue
+                for entry in src.get_all_embeddings():
+                    rel = entry[0]
+                    top = rel.replace("\\", "/").strip("/").split("/")[0]
+                    if top:
+                        folders.add(top)
+        except Exception:
+            pass
+        if not folders and self.ref_var.get():
+            ref = Path(self.ref_var.get())
+            if ref.exists():
+                folders = {p.name for p in ref.iterdir() if p.is_dir()}
+        return sorted(folders)
+
+    def _open_per_folder_dialog(self):
+        """Modal: edit per-folder threshold overrides."""
+        t = self.mw.t
+        folders = self._list_top_folders()
+        if not folders:
+            self.log("No reference folders available. Index first.")
             return
-        # Import weights from faiss_index to avoid duplication
-        report = (f"PhotoSort AI - Sort Report\n{'='*40}\n"
-                  f"Date: {time.strftime('%Y-%m-%d %H:%M')}\n"
-                  f"Total: {total}\nMatched: {matched}\n"
-                  f"Nachsortieren: {nach}\nErrors: {errors}\n"
-                  f"Duration: {duration}\n"
-                  f"Threshold: {self.threshold_var.get()}%\n"
-                  f"Score: centroid×{W_CENTROID} + voting×{W_VOTING} "
-                  f"+ face×{W_FACE} + text×{W_TEXT}\n")
-        path = proj / f"sort_report_{time.strftime('%Y-%m-%d_%H-%M')}.txt"
-        path.write_text(report, encoding="utf-8")
-        self.log(f"Sort report saved: {path.name}")
+
+        cfg = self.mw.load_project_config()
+        per = cfg.get("folder_thresholds", {}) if isinstance(cfg, dict) else {}
+
+        dlg = ctk.CTkToplevel(self.parent)
+        dlg.title(t["sort_per_folder_title"])
+        dlg.geometry("520x520")
+        dlg.transient(self.mw.root)
+
+        ctk.CTkLabel(dlg, text=t["sort_per_folder_hint"],
+                     font=("Segoe UI", 10), wraplength=480, justify="left"
+                     ).pack(anchor="w", padx=12, pady=(10, 6))
+
+        scroll = ctk.CTkScrollableFrame(dlg, height=380)
+        scrol

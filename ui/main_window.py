@@ -16,6 +16,7 @@ from ui.duplicate_page import DuplicatePage
 from ui.exif_page import ExifPage
 from ui.integrity_page import IntegrityPage
 from ui.statistics_page import StatisticsPage
+from ui.persons_page import PersonsPage
 from ui.lang import LANG
 from core.ai_models import AIModels
 from core.database import DatabaseManager
@@ -151,6 +152,7 @@ class MainWindow:
         tab_exif = self.tabview.add(self.t["tab_exif"])
         tab_integ = self.tabview.add(self.t["tab_integrity"])
         tab_stats = self.tabview.add(self.t["tab_statistics"])
+        tab_persons = self.tabview.add(self.t["tab_persons"])
 
         # Initialize pages
         self.sort_page = SortPage(tab_sort, self)
@@ -158,6 +160,7 @@ class MainWindow:
         self.exif_page = ExifPage(tab_exif, self)
         self.integrity_page = IntegrityPage(tab_integ, self)
         self.stats_page = StatisticsPage(tab_stats, self)
+        self.persons_page = PersonsPage(tab_persons, self)
 
     # ─── Language ────────────────────────────────────────────────────────
 
@@ -188,7 +191,7 @@ class MainWindow:
             tabs = list(self.tabview._tab_dict.keys())
             new_names = [
                 t["tab_sort"], t["tab_duplicates"], t["tab_exif"],
-                t["tab_integrity"], t["tab_statistics"]
+                t["tab_integrity"], t["tab_statistics"], t["tab_persons"]
             ]
             for old, new in zip(tabs, new_names):
                 if old != new:
@@ -204,6 +207,7 @@ class MainWindow:
         self.exif_page.apply_lang(t)
         self.integrity_page.apply_lang(t)
         self.stats_page.apply_lang(t)
+        self.persons_page.apply_lang(t)
 
     # ─── HW Monitor ──────────────────────────────────────────────────────
 
@@ -365,9 +369,24 @@ class MainWindow:
             except Exception:
                 pass
         for key, val in config.items():
-            if val or val == 0:
+            # Replace dicts/lists wholesale; keep empty-skip only for primitives.
+            if isinstance(val, (dict, list)):
+                existing[key] = val
+            elif val or val == 0:
                 existing[key] = val
         path.write_text(json.dumps(existing, indent=2))
+
+    def load_project_config(self) -> dict:
+        """Return current project's config.json contents (or empty dict)."""
+        if not self.current_project:
+            return {}
+        path = self.projects_dir / self.current_project / "config.json"
+        if not path.exists():
+            return {}
+        try:
+            return json.loads(path.read_text())
+        except Exception:
+            return {}
 
     def get_project_dir(self) -> Optional[Path]:
         if self.current_project:

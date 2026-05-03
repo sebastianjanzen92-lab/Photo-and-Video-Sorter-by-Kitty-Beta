@@ -9,6 +9,7 @@ import logging
 
 from ui.tooltip import Tooltip
 from core.integrity import IntegrityChecker
+from core.repair import RepairManager, ffmpeg_available
 
 _logger = logging.getLogger("PhotoSortAI.integ_page")
 
@@ -20,6 +21,7 @@ class IntegrityPage:
         self.parent = parent
         self.mw = main_window
         self._checker: IntegrityChecker = None
+        self._repair: RepairManager = None
         self._thread = None
         self._last_summary = None
         self._build_ui()
@@ -74,11 +76,28 @@ class IntegrityPage:
                                            font=("Segoe UI", 11), justify="left")
         self.results_label.pack(anchor="w", padx=10, pady=(2, 4))
 
-        # Export button
-        self.btn_export = ctk.CTkButton(results_frame, text=t["integ_btn_export"], width=160,
+        # Export + Repair buttons
+        action_row = ctk.CTkFrame(results_frame, fg_color="transparent")
+        action_row.pack(anchor="w", padx=10, pady=(2, 8))
+        self.btn_export = ctk.CTkButton(action_row, text=t["integ_btn_export"], width=160,
                                          state="disabled", command=self._export)
-        self.btn_export.pack(anchor="w", padx=10, pady=(2, 8))
+        self.btn_export.pack(side="left", padx=(0, 5))
         self._tt_export = Tooltip(self.btn_export, t["integ_export_tooltip"])
+
+        self.btn_repair = ctk.CTkButton(action_row, text=t["integ_btn_repair"], width=160,
+                                         fg_color="#4a7a4a", hover_color="#5a8a5a",
+                                         state="disabled", command=self._repair_failed)
+        self.btn_repair.pack(side="left", padx=5)
+        self._tt_repair = Tooltip(self.btn_repair, t["integ_repair_tooltip"])
+
+        self.btn_export_csv = ctk.CTkButton(action_row, text=t["btn_export_csv"], width=120,
+                                             state="disabled",
+                                             command=lambda: self._export_report("csv"))
+        self.btn_export_csv.pack(side="left", padx=5)
+        self.btn_export_xlsx = ctk.CTkButton(action_row, text=t["btn_export_xlsx"], width=120,
+                                              state="disabled",
+                                              command=lambda: self._export_report("xlsx"))
+        self.btn_export_xlsx.pack(side="left", padx=5)
 
         # Log
         self.log_box = ctk.CTkTextbox(self.parent, height=180, font=("Consolas", 10))
@@ -130,6 +149,40 @@ class IntegrityPage:
                     f"Duration: {summary['duration_sec']}s")
             self.mw.tk_call(self.results_label.configure, text=text)
             self.mw.tk_call(self.btn_export.configure, state="normal")
+            self.mw.tk_call(self.btn_export_csv.configure, state="normal")
+            self.mw.tk_call(self.btn_export_xlsx.configure, state="normal")
+            # Enable repair if there are failures
+            if summary.get("failed", 0) > 0:
+                self.mw.tk_call(self.btn_repair.configure, state="normal")
+            else:
+                self.mw.tk_call(self.btn_repair.configure, state="disabled")
+
+        self._thread = threading.Thread(target=run, daemon=True)
+        self._thread.start()
+
+    def _repair_failed(self):
+        """Repair files that failed integrity check."""
+        if not self._last_summary or not self._last_summary.get("failed_files"):
+            self.log(self.mw.t["integ_log_no_failed"])
+            return
+
+        failed = self._last_summary["failed_files"]
+        healthy = [r for r in self._last_summary.get("files", []) if r.get("status") == "OK"]
+        root_folder = self._last_summary.get("folder", self.folder_var.get())
+
+        if not ffmpeg_available():
+            self.log(self.mw.t["integ_log_no_ffmpeg"])
+
+        def run():
+            self.mw.tk_call(self.btn_repair.configure, state="disabled")
+            self._repair = RepairManager(
+                progress_fn=self._update_progress, log_fn=self.log)
+            summary = self._repair.run(root_folder, failed, healthy_entries=healthy)
+            text = (f"Repair: {summary['repaired']}/{summary['total']} repaired  |  "
+                    f"Output: {summary['output_dir']}  |  "
+                    f"Duration: {summary['duration_sec']}s")
+            self.mw.tk_call(self.results_label.configure, text=text)
+            self.mw.tk_call(self.btn_repair.configure, state="normal")
 
         self._thread = threading.Thread(target=run, daemon=True)
         self._thread.start()
@@ -141,7 +194,9 @@ class IntegrityPage:
         self.btn_stop.configure(text=t["integ_btn_stop"])
         self.lbl_results_title.configure(text=t["integ_results_title"])
         self.btn_export.configure(text=t["integ_btn_export"])
+        self.btn_repair.configure(text=t["integ_btn_repair"])
         self._tt_export.update_text(t["integ_export_tooltip"])
+        self._tt_repair.update_text(t["integ_repair_tooltip"])
         # Pause/Resume: detect state by checking against known pause-text values
         pause_texts = ("Pause", "Pause")
         if self.btn_pause.cget("text") in pause_texts:
@@ -183,3 +238,25 @@ class IntegrityPage:
         checker = IntegrityChecker()
         checker.export_checksums(self._last_summary, str(out))
         self.log(f"Checksums exported: {out}")
+
+    def _export_report(self, fmt: str):
+        """Export integrity report as CSV or XLSX."""
+        if not self._last_summary:
+            return
+        from core.exporters import export_integrity
+        proj = self.mw.get_project_dir()
+        ts = time.strftime('%Y-%m-%d_%H-%M')
+        base = (proj / f"integrity_{ts}") if proj else None
+        if base is None:
+            path = filedialog.asksaveasfilename(
+                defaultextension=f".{fmt}",
+                filetypes=[(fmt.upper(), f"*.{fmt}")],
+                initialfile=f"integrity_{ts}.{fmt}")
+            if not path:
+                return
+            base = Path(path).with_suffix("")
+        try:
+            out = export_integrity(self._last_summary, base, fmt=fmt)
+            self.log(f"Report exported: {out}")
+        except Exception as e:
+            self.log(f"Export failed: {e}")

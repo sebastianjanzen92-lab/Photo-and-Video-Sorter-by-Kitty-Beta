@@ -32,7 +32,10 @@ PhotoSort AI analyses your photos and videos using CLIP + face recognition and a
       <img src="docs/screenshot_statistics.png" width="380"/><br/>
       <sub><b>Statistics</b> — Project overview & HTML report</sub>
     </td>
-    <td></td>
+    <td align="center">
+      <img src="docs/screenshot_persons.png" width="380"/><br/>
+      <sub><b>Persons</b> — Face cluster naming</sub>
+    </td>
   </tr>
 </table>
 
@@ -42,15 +45,15 @@ PhotoSort AI analyses your photos and videos using CLIP + face recognition and a
 
 - **No more manual sorting** — show the app your reference folders once, it learns your structure
 - **Local & private** — all AI models run on your machine, no data leaves the device
-- **Photos & videos** — including duplicate detection, EXIF management, and integrity checks
+- **Photos & videos** — including duplicate detection, EXIF management, integrity checks, and face recognition
 
 ---
 
 ## Requirements
 
-- Python 3.10+
+- Python 3.10.11 (exactly — [download](https://www.python.org/downloads/release/python-31011/))
 - Windows 10/11
-- NVIDIA GPU optional (speeds up indexing significantly)
+- NVIDIA GPU optional (speeds up indexing ~5–10×)
 
 ---
 
@@ -68,7 +71,7 @@ Double-click start.bat
 
 **Manual:**
 ```bash
-python photosort_ai.py
+py -3.10 photosort_ai.py
 ```
 
 On first launch, all dependencies are installed automatically (PyTorch ~2 GB, InsightFace ~500 MB). Takes ~5–15 min depending on your connection.
@@ -88,23 +91,57 @@ On first launch, all dependencies are installed automatically (PyTorch ~2 GB, In
 
 ## Features
 
-- **AI Sorting** — CLIP ViT-B/32 + FAISS vector search + face recognition (InsightFace buffalo_l)
-- **Duplicate Detection** — SHA256 + pHash, with restore option
-- **EXIF Management** — read, edit, and erase metadata (GPS, device info, timestamps)
-- **Integrity Check** — detects corrupted files via checksums
-- **Statistics** — overview of sorted files, match rates, distribution + HTML export
+### AI Sorting
+CLIP ViT-B/32 + FAISS vector search + InsightFace face recognition. Composite scoring: centroid similarity (50%), top-k voting (30%), face matching (15%), text prompts (5%). Per-folder threshold overrides.
+
+### Duplicate Detection
+SHA256 (exact) and pHash (visual) modes. Reference-based or quality-based deduplication. Full restore from JSON logs.
+
+### EXIF Management
+Selective erasure of GPS, device info, timestamps, and camera settings. Double-confirmation safety. Permanent and secure.
+
+### Integrity Check
+SHA256 + readability + magic-byte validation. Checksum export (`sha256sum`-compatible). Automatic repair via PIL/ffmpeg.
+
+### Statistics & Export
+Project overview with folder distribution. Standalone HTML report. CSV and XLSX export for all operations.
+
+### Persons
+Face cluster grid UI. Name recognized persons. Face embeddings contribute to sorting accuracy.
+
+### Auto-Tagging
+CLIP zero-shot classification across 50+ tags (scenes, people, animals, events, food, objects). XMP sidecar output.
+
+### Adaptive Resource Monitor
+Real-time CPU/RAM/VRAM monitoring. Automatic scaling of workers, batch size, and queue depth. Critical-event cooldown.
 
 ---
 
-## Roadmap / TODO
+## Architecture
 
-Feedback and ideas are explicitly welcome!
+```
+io_reader (Thread)  →  prefetch_q  →  gpu_processor (Thread)  →  result_q  →  cpu_processor
+```
+
+Multi-threaded pipeline with adaptive resource management. RAM-first SQLite database. See [Architecture Wiki](docs/wiki/Architecture.md) for details.
+
+---
+
+## Roadmap
 
 - [ ] macOS support
 - [ ] Batch export report as CSV/Excel
 - [ ] Drag & drop for reference folders
-- [ ] Configurable similarity threshold per folder
 - [ ] One-click installer / EXE
+
+---
+
+## Documentation
+
+- [FAQ](FAQ.md)
+- [Changelog](CHANGELOG.md)
+- [Wiki](docs/wiki/Home.md)
+- [Contributing](CONTRIBUTING.md)
 
 ---
 

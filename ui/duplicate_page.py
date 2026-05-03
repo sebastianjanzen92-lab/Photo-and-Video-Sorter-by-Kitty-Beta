@@ -163,9 +163,23 @@ class DuplicatePage:
         self._tt_restore = Tooltip(self.btn_restore, t["dup_restore_tooltip"])
         self._refresh_restore_logs()
 
+        # Export buttons
+        export_row = ctk.CTkFrame(self.parent, fg_color="transparent")
+        export_row.pack(fill="x", padx=10, pady=(5, 0))
+        self.btn_dup_export_csv = ctk.CTkButton(export_row, text=t["btn_export_csv"],
+                                                 width=120, state="disabled",
+                                                 command=lambda: self._export_dup("csv"))
+        self.btn_dup_export_csv.pack(side="left", padx=(0, 5))
+        self.btn_dup_export_xlsx = ctk.CTkButton(export_row, text=t["btn_export_xlsx"],
+                                                  width=120, state="disabled",
+                                                  command=lambda: self._export_dup("xlsx"))
+        self.btn_dup_export_xlsx.pack(side="left")
+
         # Log
         self.log_box = ctk.CTkTextbox(self.parent, height=120, font=("Consolas", 10))
         self.log_box.pack(fill="both", expand=True, padx=10, pady=(5, 10))
+
+        self._last_dup_moves = []
 
     def log(self, text: str):
         ts = time.strftime("%H:%M:%S")
@@ -304,6 +318,10 @@ class DuplicatePage:
             if moves:
                 save_move_log(moves, self.mode_var.get(), self.mw.restore_dir)
                 self.mw.tk_call(self._refresh_restore_logs)
+            self._last_dup_moves = moves
+            if moves:
+                self.mw.tk_call(self.btn_dup_export_csv.configure, state="normal")
+                self.mw.tk_call(self.btn_dup_export_xlsx.configure, state="normal")
             self.log(f"Done. {len(moves)} duplicates found and moved.")
 
         self._thread = threading.Thread(target=run, daemon=True)
@@ -355,6 +373,39 @@ class DuplicatePage:
             self.log(self.mw.t["dup_log_stopping"])
 
     # ─── Restore ─────────────────────────────────────────────────────────
+
+    def _export_dup(self, fmt: str):
+        """Export duplicate-detection log as CSV or XLSX."""
+        if not self._last_dup_moves:
+            self.log("No duplicate data to export.")
+            return
+        from core.exporters import export_duplicates
+        rows = []
+        for m in self._last_dup_moves:
+            # Move records may use various keys; normalize.
+            rows.append({
+                "src_path": m.get("src", m.get("source", m.get("from", ""))),
+                "dst_path": m.get("dst", m.get("dest", m.get("to", ""))),
+                "hash":     m.get("hash", ""),
+                "action":   m.get("action", "moved"),
+                "ref_path": m.get("ref", m.get("reference", "")),
+            })
+        proj = self.mw.get_project_dir()
+        ts = time.strftime('%Y-%m-%d_%H-%M')
+        base = (proj / f"duplicates_{ts}") if proj else None
+        if base is None:
+            path = filedialog.asksaveasfilename(
+                defaultextension=f".{fmt}",
+                filetypes=[(fmt.upper(), f"*.{fmt}")],
+                initialfile=f"duplicates_{ts}.{fmt}")
+            if not path:
+                return
+            base = Path(path).with_suffix("")
+        try:
+            out = export_duplicates(rows, base, fmt=fmt)
+            self.log(f"Duplicate report exported: {out}")
+        except Exception as e:
+            self.log(f"Export failed: {e}")
 
     def _refresh_restore_logs(self):
         logs = list_restore_logs(self.mw.restore_dir)
