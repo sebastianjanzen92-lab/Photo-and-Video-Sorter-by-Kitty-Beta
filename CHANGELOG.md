@@ -6,6 +6,23 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [3.0.1] – 2026-05-07
+
+### Fixed
+
+- **Sort page** — CSV/XLSX export buttons now work (missing `_export_sort` method implemented)
+- **Main window** — removed double `_load_settings()` call that leaked DB connections on startup
+- **Duplicate restore** — drive-not-found dialog now runs on the Tk main thread (prevents deadlock/crash)
+- **EXIF erasure** — PIL image handles now use `with` block to prevent file handle leaks on error
+- **Integrity check** — PIL image handles now use `with` block to prevent file handle leaks on error
+- **Sort pipeline** — per-folder threshold config is now cached once before the loop instead of reading JSON per file
+- **Pipeline** — consistent path separator handling (replaced `os.sep` with cross-platform split)
+- **Resource monitor** — `stop()` now joins the monitor thread (clean shutdown, no stale psutil access)
+- **Statistics** — folder distribution now shows correct file counts per folder (was counting distinct folder names)
+- **Core __init__** — fixed incorrect module comment
+
+---
+
 ## [3.0.0] – 2026-05-03
 
 ### Added

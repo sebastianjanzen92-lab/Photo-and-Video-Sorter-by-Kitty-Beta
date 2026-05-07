@@ -54,6 +54,10 @@ They are skipped — not moved anywhere. You can re-sort them later with a lower
 
 Sorting moves (not copies) files to the output folder. The originals in the unsorted folder are moved, not the reference folder. The reference folder is never modified.
 
+**Can I export the sort results?**
+
+Yes. After sorting, the "Export CSV" and "Export XLSX" buttons become active. They export the per-file sort log (filename, target folder, score, status) to the project folder.
+
 **Which file formats are supported?**
 
 Images: JPG, JPEG, PNG, BMP, GIF, TIFF, WebP. Videos: MP4, AVI, MOV, MKV, WMV, FLV, WebM.
@@ -114,7 +118,7 @@ Depends on library size and hardware. Rough estimates for 10,000 photos:
 
 **The app uses too much RAM/CPU.**
 
-The resource monitor should self-regulate, but you can also pause the operation or close other applications. Processing pauses automatically when available RAM drops below 8%.
+The resource monitor self-regulates and now shuts down cleanly when the app closes. You can also pause the operation or close other applications. Processing pauses automatically when available RAM drops below 8%.
 
 **Can I process files on a network drive?**
 

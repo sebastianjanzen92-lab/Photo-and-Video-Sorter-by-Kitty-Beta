@@ -104,7 +104,7 @@ Selektive Löschung von GPS, Geräteinfos, Zeitstempeln und Kameraeinstellungen.
 SHA256 + Lesbarkeit + Magic-Byte-Validierung. Prüfsummen-Export (`sha256sum`-kompatibel). Automatische Reparatur via PIL/ffmpeg.
 
 ### Statistiken & Export
-Projektübersicht mit Ordnerverteilung. Eigenständiger HTML-Report. CSV- und XLSX-Export für alle Operationen.
+Projektübersicht mit Dateien pro Ordner. Eigenständiger HTML-Report. CSV- und XLSX-Export für Sortierergebnisse, Duplikat-Logs und Integritätsprüfungen.
 
 ### Personen
 Gesichtscluster-Grid. Erkannte Personen benennen. Gesichts-Embeddings verbessern die Sortiergenauigkeit.
@@ -113,7 +113,7 @@ Gesichtscluster-Grid. Erkannte Personen benennen. Gesichts-Embeddings verbessern
 CLIP Zero-Shot-Klassifikation über 50+ Tags (Szenen, Personen, Tiere, Events, Essen, Objekte). XMP-Sidecar-Ausgabe.
 
 ### Adaptiver Ressourcen-Monitor
-Echtzeit-Überwachung von CPU/RAM/VRAM. Automatische Skalierung von Workern, Batchgröße und Queue-Tiefe. Cooldown bei kritischen Events.
+Echtzeit-Überwachung von CPU/RAM/VRAM. Automatische Skalierung von Workern, Batchgröße und Queue-Tiefe. Cooldown bei kritischen Events. Sauberes Herunterfahren mit Thread-Join.
 
 ---
 
@@ -129,8 +129,8 @@ Multi-Thread-Pipeline mit adaptiver Ressourcenverwaltung. RAM-first SQLite-Daten
 
 ## Roadmap
 
+- [x] Batch-Export-Report als CSV/Excel
 - [ ] macOS-Support
-- [ ] Batch-Export-Report als CSV/Excel
 - [ ] Drag & Drop für Referenzordner
 - [ ] Installer / One-click EXE
 

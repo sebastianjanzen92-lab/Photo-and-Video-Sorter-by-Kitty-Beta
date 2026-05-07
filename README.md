@@ -104,7 +104,7 @@ Selective erasure of GPS, device info, timestamps, and camera settings. Double-c
 SHA256 + readability + magic-byte validation. Checksum export (`sha256sum`-compatible). Automatic repair via PIL/ffmpeg.
 
 ### Statistics & Export
-Project overview with folder distribution. Standalone HTML report. CSV and XLSX export for all operations.
+Project overview with per-folder file counts. Standalone HTML report. CSV and XLSX export for sort results, duplicate logs, and integrity checks.
 
 ### Persons
 Face cluster grid UI. Name recognized persons. Face embeddings contribute to sorting accuracy.
@@ -113,7 +113,7 @@ Face cluster grid UI. Name recognized persons. Face embeddings contribute to sor
 CLIP zero-shot classification across 50+ tags (scenes, people, animals, events, food, objects). XMP sidecar output.
 
 ### Adaptive Resource Monitor
-Real-time CPU/RAM/VRAM monitoring. Automatic scaling of workers, batch size, and queue depth. Critical-event cooldown.
+Real-time CPU/RAM/VRAM monitoring. Automatic scaling of workers, batch size, and queue depth. Critical-event cooldown. Clean shutdown with thread join.
 
 ---
 
@@ -129,8 +129,8 @@ Multi-threaded pipeline with adaptive resource management. RAM-first SQLite data
 
 ## Roadmap
 
+- [x] Batch export report as CSV/Excel
 - [ ] macOS support
-- [ ] Batch export report as CSV/Excel
 - [ ] Drag & drop for reference folders
 - [ ] One-click installer / EXE
 
