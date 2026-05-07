@@ -10,6 +10,9 @@ import logging
 from ui.tooltip import Tooltip
 from core.integrity import IntegrityChecker
 from core.repair import RepairManager, ffmpeg_available
+from core.platform import get_font_family
+
+_FONT = get_font_family()
 
 _logger = logging.getLogger("PhotoSortAI.integ_page")
 
@@ -33,7 +36,7 @@ class IntegrityPage:
         folder_frame = ctk.CTkFrame(self.parent)
         folder_frame.pack(fill="x", padx=10, pady=(10, 5))
         self.lbl_folder = ctk.CTkLabel(folder_frame, text=t["integ_folder_title"],
-                                        font=("Segoe UI", 13, "bold"))
+                                        font=(_FONT, 13, "bold"))
         self.lbl_folder.pack(anchor="w", padx=10, pady=(8, 2))
         row = ctk.CTkFrame(folder_frame, fg_color="transparent")
         row.pack(fill="x", padx=10, pady=(2, 8))
@@ -48,7 +51,7 @@ class IntegrityPage:
         btn_frame = ctk.CTkFrame(self.parent, fg_color="transparent")
         btn_frame.pack(fill="x", padx=10, pady=5)
         self.btn_start = ctk.CTkButton(btn_frame, text=t["integ_btn_start"], height=40,
-                                        font=("Segoe UI", 14), command=self._start)
+                                        font=(_FONT, 14), command=self._start)
         self.btn_start.pack(side="left", fill="x", expand=True, padx=(0, 5))
         self.btn_pause = ctk.CTkButton(btn_frame, text=t["integ_btn_pause"], width=80, height=40,
                                         fg_color="#cc9900", hover_color="#bb8800",
@@ -63,17 +66,17 @@ class IntegrityPage:
         self.progress = ctk.CTkProgressBar(self.parent)
         self.progress.pack(fill="x", padx=10, pady=(5, 2))
         self.progress.set(0)
-        self.progress_label = ctk.CTkLabel(self.parent, text="", font=("Segoe UI", 10))
+        self.progress_label = ctk.CTkLabel(self.parent, text="", font=(_FONT, 10))
         self.progress_label.pack(anchor="e", padx=10)
 
         # Results display
         results_frame = ctk.CTkFrame(self.parent)
         results_frame.pack(fill="x", padx=10, pady=5)
         self.lbl_results_title = ctk.CTkLabel(results_frame, text=t["integ_results_title"],
-                                               font=("Segoe UI", 13, "bold"))
+                                               font=(_FONT, 13, "bold"))
         self.lbl_results_title.pack(anchor="w", padx=10, pady=(8, 2))
         self.results_label = ctk.CTkLabel(results_frame, text=t["integ_no_check"],
-                                           font=("Segoe UI", 11), justify="left")
+                                           font=(_FONT, 11), justify="left")
         self.results_label.pack(anchor="w", padx=10, pady=(2, 4))
 
         # Export + Repair buttons

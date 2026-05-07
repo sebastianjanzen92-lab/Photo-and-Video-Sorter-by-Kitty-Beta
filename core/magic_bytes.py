@@ -52,6 +52,16 @@ _EXT_TO_TYPE = {
 _HEADER_READ = 16
 
 
+def detect_image_type_from_header(head: bytes) -> Optional[str]:
+    """Return detected image type from pre-read header bytes, or None."""
+    if not head:
+        return None
+    for offset, sig, name in _SIGNATURES:
+        if head[offset:offset + len(sig)] == sig:
+            return name
+    return None
+
+
 def detect_image_type(path: Path) -> Optional[str]:
     """Return detected image type name (e.g. 'jpeg') or None if unknown.
 
@@ -62,15 +72,11 @@ def detect_image_type(path: Path) -> Optional[str]:
             head = fh.read(_HEADER_READ)
     except (OSError, IOError):
         return None
-    if not head:
-        return None
-    for offset, sig, name in _SIGNATURES:
-        if head[offset:offset + len(sig)] == sig:
-            return name
-    return None
+    return detect_image_type_from_header(head)
 
 
-def validate_image(path: Path) -> Tuple[bool, Optional[str], Optional[str]]:
+def validate_image(path: Path, header: Optional[bytes] = None
+                   ) -> Tuple[bool, Optional[str], Optional[str]]:
     """Validate that a file's magic bytes match its extension.
 
     Returns:
@@ -83,18 +89,24 @@ def validate_image(path: Path) -> Tuple[bool, Optional[str], Optional[str]]:
     """
     ext = path.suffix.lower()
     expected = _EXT_TO_TYPE.get(ext)
-    actual = detect_image_type(path)
+    if header is not None:
+        actual = detect_image_type_from_header(header)
+    else:
+        actual = detect_image_type(path)
 
     if actual is None:
         # Unknown header → don't block, let PIL try
         return True, (next(iter(expected)) if expected else None), None
 
-    if expected is None:
-        # Unknown extension but known content → mismatch
-        return False, None, actual
 
-    matches = actual in expected
-    return matches, next(iter(expected)), actual
+    if expected is None:
+        # Unknown extension → can't validate, assume OK
+        return True, None, actual
+
+    if actual in expected:
+        return True, actual, actual
+
+    return False, (next(iter(expected)) if expected else None), actual
 
 
 def is_valid_image(path: Path) -> bool:

@@ -68,8 +68,13 @@ class IntegrityChecker:
             try:
                 h = hashlib.sha256()
                 size = 0
+                header = b""
                 with open(f, "rb") as fh:
+                    first = True
                     for chunk in iter(lambda: fh.read(CHUNK_SIZE), b""):
+                        if first:
+                            header = chunk[:16]
+                            first = False
                         h.update(chunk)
                         size += len(chunk)
                 result["sha256"] = h.hexdigest()
@@ -78,15 +83,14 @@ class IntegrityChecker:
 
                 ext = f.suffix.lower()
                 if ext in IMAGE_EXTS:
-                    # Magic-byte check: catch misnamed/destroyed-header files early
-                    ok, declared, actual = validate_image(f)
+                    # Reuse header from SHA256 pass for magic-byte check
+                    ok, declared, actual = validate_image(f, header=header)
                     if not ok:
                         raise ValueError(
                             f"magic mismatch: declared={declared}, actual={actual or 'unknown'}"
                         )
-                    img = Image.open(f)
-                    img.load()
-                    img.close()
+                    with Image.open(f) as img:
+                        img.load()
                 elif ext in VIDEO_EXTS:
                     cap = cv2.VideoCapture(str(f))
                     ret, _ = cap.read()

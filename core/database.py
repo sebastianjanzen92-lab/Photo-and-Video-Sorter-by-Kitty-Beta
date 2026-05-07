@@ -88,16 +88,6 @@ class DatabaseManager:
                         _logger.info(f"  Migrated: added column '{col_name}'")
                     except sqlite3.OperationalError:
                         pass
-            self.conn.execute("""
-                CREATE TABLE IF NOT EXISTS persons (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    cluster_id INTEGER UNIQUE NOT NULL,
-                    name TEXT NOT NULL,
-                    thumbnail_path TEXT,
-                    created_at TEXT NOT NULL
-                )""")
-            self.conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_cluster ON media(face_cluster_id)")
             self.conn.commit()
 
     def flush_to_disk(self):
@@ -109,7 +99,8 @@ class DatabaseManager:
 
     def upsert(self, file_path: str, rel_folder: str, mod_time: float,
                clip_emb: Optional[bytes] = None, face_emb: Optional[bytes] = None,
-               sha256: Optional[str] = None, phash: Optional[str] = None):
+               sha256: Optional[str] = None, phash: Optional[str] = None,
+               auto_commit: bool = True):
         with self.lock:
             self.conn.execute("""
                 INSERT INTO media (file_path, rel_folder, mod_time, clip_embedding,
@@ -123,6 +114,12 @@ class DatabaseManager:
                     indexed_at=excluded.indexed_at
             """, (file_path, rel_folder, mod_time, clip_emb, face_emb,
                   sha256, phash, datetime.now().isoformat()))
+            if auto_commit:
+                self.conn.commit()
+
+    def commit(self):
+        """Explicit commit for callers that batch multiple upserts."""
+        with self.lock:
             self.conn.commit()
 
     def upsert_batch(self, entries: List[Tuple]):
@@ -286,6 +283,13 @@ class DatabaseManager:
                     result[fp] = []
             return result
 
+    def get_tagged_file_paths(self) -> set:
+        """Return set of file_paths that already have auto_tags (keys only)."""
+        with self.lock:
+            cur = self.conn.execute(
+                "SELECT file_path FROM media WHERE auto_tags IS NOT NULL")
+            return {row[0] for row in cur.fetchall()}
+
     # ── persons ─────────────────────────────────────────────────────────
 
     def save_cluster_thumbnails(self, cluster_id: int, paths: List[str]):
@@ -371,11 +375,15 @@ class DatabaseManager:
             persons_n    = count("SELECT COUNT(*) FROM persons")
             folders = self.conn.execute(
                 "SELECT DISTINCT rel_folder FROM media").fetchall()
+            folder_counts = self.conn.execute(
+                "SELECT rel_folder, COUNT(*) FROM media GROUP BY rel_folder"
+            ).fetchall()
             return {
                 "total": total, "with_clip": with_clip, "with_face": with_face,
                 "with_sha256": with_sha, "with_cluster": with_cluster,
                 "with_tags": with_tags, "persons": persons_n,
-                "folders": [f[0] for f in folders]
+                "folders": [f[0] for f in folders],
+                "folder_counts": {f[0]: f[1] for f in folder_counts},
             }
 
     def close(self):

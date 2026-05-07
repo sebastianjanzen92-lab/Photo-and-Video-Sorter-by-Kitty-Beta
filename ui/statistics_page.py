@@ -9,6 +9,9 @@ from datetime import datetime
 import logging
 
 from ui.tooltip import Tooltip
+from core.platform import get_font_family
+
+_FONT = get_font_family()
 
 _logger = logging.getLogger("PhotoSortAI.stats_page")
 
@@ -28,7 +31,7 @@ class StatisticsPage:
         header = ctk.CTkFrame(self.parent)
         header.pack(fill="x", padx=10, pady=(10, 5))
         self.lbl_title = ctk.CTkLabel(header, text=t["stats_title"],
-                                       font=("Segoe UI", 16, "bold"))
+                                       font=(_FONT, 16, "bold"))
         self.lbl_title.pack(side="left", padx=10, pady=10)
         self.btn_refresh = ctk.CTkButton(header, text=t["stats_btn_refresh"], width=100,
                                           command=self._refresh)
@@ -54,7 +57,7 @@ class StatisticsPage:
 
         # Sort reports list
         ctk.CTkLabel(export_frame, text="", width=20).pack(side="left")
-        self.report_info = ctk.CTkLabel(export_frame, text="", font=("Segoe UI", 9),
+        self.report_info = ctk.CTkLabel(export_frame, text="", font=(_FONT, 9),
                                          text_color="#808090")
         self.report_info.pack(side="left")
 
@@ -75,12 +78,12 @@ class StatisticsPage:
         photo_stats = self.mw.photo_db.get_stats()
         video_stats = self.mw.video_db.get_stats()
 
-        # Folder distribution
+        # Folder distribution (files per folder)
         folder_counts: Dict[str, int] = {}
-        for folder in photo_stats["folders"]:
-            folder_counts[folder] = folder_counts.get(folder, 0) + 1
-        for folder in video_stats["folders"]:
-            folder_counts[folder] = folder_counts.get(folder, 0) + 1
+        for folder, count in photo_stats.get("folder_counts", {}).items():
+            folder_counts[folder] = folder_counts.get(folder, 0) + count
+        for folder, count in video_stats.get("folder_counts", {}).items():
+            folder_counts[folder] = folder_counts.get(folder, 0) + count
 
         text = []
         text.append(f"{'='*50}")

@@ -91,19 +91,19 @@ class ExifManager:
                 break
             self._pause_event.wait()
             try:
-                img = Image.open(f)
-                data = list(img.getdata())
-                clean = Image.new(img.mode, img.size)
-                clean.putdata(data)
-                ext = f.suffix.lower()
-                if ext in (".jpg", ".jpeg"):
-                    clean.save(str(f), "JPEG", quality=95, subsampling=0)
-                elif ext == ".png":
-                    clean.save(str(f), "PNG")
-                elif ext == ".webp":
-                    clean.save(str(f), "WEBP", quality=95)
-                else:
-                    clean.save(str(f))
+                with Image.open(f) as img:
+                    data = list(img.getdata())
+                    clean = Image.new(img.mode, img.size)
+                    clean.putdata(data)
+                    ext = f.suffix.lower()
+                    if ext in (".jpg", ".jpeg"):
+                        clean.save(str(f), "JPEG", quality=95, subsampling=0)
+                    elif ext == ".png":
+                        clean.save(str(f), "PNG")
+                    elif ext == ".webp":
+                        clean.save(str(f), "WEBP", quality=95)
+                    else:
+                        clean.save(str(f))
                 modified += 1
             except Exception as e:
                 self.log_fn(f"  Error: {f.name}: {e}")

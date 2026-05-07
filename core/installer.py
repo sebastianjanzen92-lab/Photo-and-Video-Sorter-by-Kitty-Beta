@@ -1,21 +1,28 @@
 """Dependency management: install missing packages from a pinned requirements list.
 
-The previous version included an auto-update path (kill_other_python +
-pip install --upgrade) which broke insightface/onnxruntime above
-Python 3.10.11. Auto-update is removed; only the first-run installer
-remains, and only installs versions pinned in requirements.txt.
+Cross-platform installer:
+  - Windows/Linux: CUDA torch + onnxruntime-gpu
+  - macOS: Default torch (MPS on Apple Silicon) + onnxruntime (CPU)
+  - Fallback: CPU-only everywhere
+
+Auto-update is removed; only first-run installer remains with pinned versions.
 """
 
 import subprocess
 import sys
 import importlib
-import json
 import threading
 import queue
 from pathlib import Path
 from datetime import datetime
 from typing import List, Tuple, Optional
 import logging
+
+from core.platform import (
+    IS_MACOS, IS_LINUX, IS_WINDOWS,
+    get_torch_install_spec, get_onnx_install_spec, get_font_family,
+    TORCH_CUDA_INDEX,
+)
 
 _logger = logging.getLogger("PhotoSortAI.installer")
 
@@ -34,16 +41,15 @@ REQUIRED: List[Tuple[str, str]] = [
     ("psutil",         "psutil==5.9.8"),
 ]
 
-TORCH_CUDA_SPEC = ["torch==2.5.1", "torchvision==0.20.1"]
-TORCH_CUDA_INDEX = "https://download.pytorch.org/whl/cu121"
-ONNX_GPU_SPEC = "onnxruntime-gpu==1.17.1"
 PIP_TIMEOUT_SEC = 600
-PIP_LIST_TIMEOUT_SEC = 30
 
 
-def check_torch_cuda() -> bool:
+def _check_torch_gpu() -> bool:
+    """Check if torch has the expected GPU backend for this platform."""
     try:
         import torch
+        if IS_MACOS:
+            return True
         if torch.cuda.is_available():
             _logger.info(f"  Torch {torch.__version__} with CUDA OK")
             return True
@@ -55,16 +61,19 @@ def check_torch_cuda() -> bool:
         return False
 
 
-def check_onnx_gpu() -> bool:
+def _check_onnx() -> bool:
+    """Check if onnxruntime is installed (with GPU on Win/Linux)."""
     try:
         import onnxruntime
+        if IS_MACOS:
+            return True
         return "CUDAExecutionProvider" in onnxruntime.get_available_providers()
     except ImportError:
         return False
 
 
 def find_missing_deps() -> List[Tuple[str, str]]:
-    """Return [(module, install_spec), ...] for missing or non-GPU packages."""
+    """Return [(module, install_spec), ...] for missing packages."""
     missing: List[Tuple[str, str]] = []
     for mod, spec in REQUIRED:
         try:
@@ -74,41 +83,46 @@ def find_missing_deps() -> List[Tuple[str, str]]:
             _logger.warning(f"  MISSING: {mod} ({spec})")
             missing.append((mod, spec))
 
-    need_cuda_torch = False
+    need_torch = False
     try:
         importlib.import_module("torch")
         importlib.import_module("torchvision")
-        if not check_torch_cuda():
-            need_cuda_torch = True
+        if not _check_torch_gpu():
+            need_torch = True
     except ImportError:
-        need_cuda_torch = True
+        need_torch = True
 
-    need_onnx_gpu = False
+    if need_torch:
+        missing.insert(0, ("torch+torchvision", "__TORCH__"))
+
     try:
         importlib.import_module("onnxruntime")
-        if not check_onnx_gpu():
-            need_onnx_gpu = True
+        if not _check_onnx():
+            missing.append(("onnxruntime", "__ONNX__"))
     except ImportError:
-        missing.append(("onnxruntime", ONNX_GPU_SPEC))
-
-    if need_cuda_torch:
-        missing.insert(0, ("torch+torchvision", "CUDA_TORCH"))
-    if need_onnx_gpu:
-        missing.append(("onnxruntime-gpu", "ONNX_GPU"))
+        missing.append(("onnxruntime", "__ONNX__"))
 
     return missing
 
 
 def _build_pip_command(spec: str) -> List[str]:
-    if spec == "CUDA_TORCH":
-        return [sys.executable, "-m", "pip", "install", "--user",
-                "--no-warn-script-location", *TORCH_CUDA_SPEC,
-                "--index-url", TORCH_CUDA_INDEX]
-    if spec == "ONNX_GPU":
-        return [sys.executable, "-m", "pip", "install", "--user",
-                "--no-warn-script-location", ONNX_GPU_SPEC]
-    return [sys.executable, "-m", "pip", "install", "--user",
-            "--no-warn-script-location", spec]
+    """Build pip install command, platform-aware."""
+    base = [sys.executable, "-m", "pip", "install", "--no-warn-script-location"]
+    in_venv = sys.prefix != sys.base_prefix
+    if not in_venv and not IS_MACOS:
+        base.append("--user")
+
+    if spec == "__TORCH__":
+        packages, index_url = get_torch_install_spec()
+        cmd = base + packages
+        if index_url:
+            cmd += ["--index-url", index_url]
+        return cmd
+
+    if spec == "__ONNX__":
+        return base + [get_onnx_install_spec()]
+
+    return base + [spec]
 
 
 def install_with_ui(missing: List[Tuple[str, str]]):
@@ -117,20 +131,21 @@ def install_with_ui(missing: List[Tuple[str, str]]):
     import tkinter as tk
     from tkinter import ttk
 
+    font = get_font_family()
     msg_queue: queue.Queue = queue.Queue()
     root = tk.Tk()
-    root.title("PhotoSort AI – Installing Dependencies")
+    root.title("PhotoSort AI - Installing Dependencies")
     root.geometry("560x210")
     root.resizable(False, False)
     root.configure(bg="#1a1a2e")
 
-    tk.Label(root, text="PhotoSort AI v3", font=("Segoe UI", 16, "bold"),
+    tk.Label(root, text="PhotoSort AI v3", font=(font, 16, "bold"),
              fg="#e0e0e0", bg="#1a1a2e").pack(pady=(15, 5))
     status_var = tk.StringVar(value="Preparing installation...")
-    tk.Label(root, textvariable=status_var, font=("Segoe UI", 10),
+    tk.Label(root, textvariable=status_var, font=(font, 10),
              fg="#a0a0c0", bg="#1a1a2e").pack(pady=(0, 4))
     detail_var = tk.StringVar(value="")
-    tk.Label(root, textvariable=detail_var, font=("Segoe UI", 8),
+    tk.Label(root, textvariable=detail_var, font=(font, 8),
              fg="#606080", bg="#1a1a2e").pack(pady=(0, 6))
     style = ttk.Style()
     style.theme_use("default")
@@ -141,24 +156,31 @@ def install_with_ui(missing: List[Tuple[str, str]]):
                           maximum=len(missing) * 100)
     bar.pack(pady=(0, 5))
     pct_var = tk.StringVar(value="0%")
-    tk.Label(root, textvariable=pct_var, font=("Segoe UI", 9),
+    tk.Label(root, textvariable=pct_var, font=(font, 9),
              fg="#808090", bg="#1a1a2e").pack()
     root.update()
 
     install_done = threading.Event()
     install_result = {"failed": [], "success": True}
 
+    def _display_name(mod, spec):
+        if spec == "__TORCH__":
+            return "torch+torchvision (MPS)" if IS_MACOS else "torch+torchvision (CUDA)"
+        if spec == "__ONNX__":
+            return "onnxruntime (CPU)" if IS_MACOS else "onnxruntime (GPU)"
+        return spec
+
     def pip_worker():
-        failed: List[str] = []
+        failed = []
         for i, (mod, spec) in enumerate(missing):
-            display = spec if spec not in ("CUDA_TORCH", "ONNX_GPU") else mod
+            display = _display_name(mod, spec)
             msg_queue.put(("status", f"Installing {display}  ({i+1}/{len(missing)})"))
             msg_queue.put(("bar", i * 100))
             msg_queue.put(("pct", int((i / len(missing)) * 100)))
             _logger.info(f"  Installing {display} ({i+1}/{len(missing)})...")
 
             cmd = _build_pip_command(spec)
-            proc: Optional[subprocess.Popen] = None
+            proc = None
             try:
                 proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
                                         stderr=subprocess.STDOUT, text=True,
@@ -228,10 +250,8 @@ def install_with_ui(missing: List[Tuple[str, str]]):
         sys.exit(1)
 
 
-# ─── Backup helpers (kept for diagnostics; auto-update removed) ──────────
-
 def backup_packages(backup_dir: Path) -> Path:
-    """Save pip freeze to backup_config folder. Returns backup file path."""
+    """Save pip freeze to backup_config folder."""
     backup_dir.mkdir(parents=True, exist_ok=True)
     ts = datetime.now().strftime("%Y-%m-%d_%H-%M")
     path = backup_dir / f"packages_{ts}.txt"

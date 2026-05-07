@@ -117,7 +117,7 @@ class AutoTagger:
 
         tagged_total = 0
         for db, label in [(photo_db, "photos"), (video_db, "videos")]:
-            already = set(db.get_all_auto_tags().keys())
+            already = db.get_tagged_file_paths()
             with db.lock:
                 cur = db.conn.execute(
                     "SELECT file_path, clip_embedding FROM media "

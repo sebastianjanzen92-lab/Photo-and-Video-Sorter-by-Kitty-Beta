@@ -9,7 +9,7 @@ LANG = {
         "tooltip_new_project": "Create new project",
         "tooltip_del_project": "Delete current project",
         "tooltip_export_project": "Export project as ZIP",
-        "tooltip_no_gpu": "No NVIDIA GPU detected",
+        "tooltip_no_gpu": "No GPU detected (NVIDIA CUDA / Apple MPS)",
 
         # Tabs
         "tab_sort": "Sort",
@@ -155,7 +155,7 @@ LANG = {
         "tooltip_new_project": "Neues Projekt erstellen",
         "tooltip_del_project": "Aktuelles Projekt löschen",
         "tooltip_export_project": "Projekt als ZIP exportieren",
-        "tooltip_no_gpu": "Keine NVIDIA GPU erkannt",
+        "tooltip_no_gpu": "Keine GPU erkannt (NVIDIA CUDA / Apple MPS)",
 
         # Tabs
         "tab_sort": "Sortieren",

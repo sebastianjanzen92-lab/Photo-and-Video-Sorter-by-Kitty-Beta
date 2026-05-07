@@ -4,6 +4,7 @@ and adaptive resource monitoring."""
 import os
 import sys
 import json
+import shutil
 import threading
 import customtkinter as ctk
 from pathlib import Path
@@ -17,6 +18,10 @@ from ui.exif_page import ExifPage
 from ui.integrity_page import IntegrityPage
 from ui.statistics_page import StatisticsPage
 from ui.persons_page import PersonsPage
+from core.platform import (
+    get_font_family, get_gpu_name, get_vram_gb, get_device,
+    IS_MACOS, IS_WINDOWS, IS_LINUX, log_platform_info,
+)
 from ui.lang import LANG
 from core.ai_models import AIModels
 from core.database import DatabaseManager
@@ -47,6 +52,9 @@ class MainWindow:
         # Language state
         self._lang = "en"
 
+        # Platform-native font
+        self._font = get_font_family()
+
         # Hardware info
         self._detect_hardware()
 
@@ -57,7 +65,6 @@ class MainWindow:
         self.monitor.start()
 
         self._build_ui()
-        self._load_settings()
 
     @property
     def t(self):
@@ -65,17 +72,17 @@ class MainWindow:
         return LANG[self._lang]
 
     def _detect_hardware(self):
-        """Detect CPU, RAM, GPU capabilities."""
-        import torch
+        """Detect CPU, RAM, GPU capabilities (cross-platform)."""
         self.cpu_count = os.cpu_count() or 4
         try:
             import psutil
             self.ram_gb = round(psutil.virtual_memory().total / (1024**3), 1)
         except ImportError:
             self.ram_gb = 8.0
-        self.gpu_available = torch.cuda.is_available()
-        self.gpu_name = torch.cuda.get_device_name(0) if self.gpu_available else "None"
-        self.vram_gb = round(torch.cuda.get_device_properties(0).total_memory / (1024**3), 1) if self.gpu_available else 0
+        self.gpu_available = get_device() != "cpu"
+        self.gpu_name = get_gpu_name()
+        self.vram_gb = round(get_vram_gb(), 1)
+        log_platform_info()
 
     def _build_ui(self):
         """Build the main application UI."""
@@ -93,7 +100,7 @@ class MainWindow:
 
         # Project selector
         self.lbl_project = ctk.CTkLabel(top_frame, text=self.t["project_label"],
-                                         font=("Segoe UI", 12))
+                                         font=(self._font, 12))
         self.lbl_project.pack(side="left", padx=(10, 5))
 
         self.project_var = ctk.StringVar(value="– Select –")
@@ -116,9 +123,10 @@ class MainWindow:
         self.btn_export.pack(side="left", padx=2)
         self._tt_export = Tooltip(self.btn_export, self.t["tooltip_export_project"])
 
-        # GPU Checkbox
+        # GPU Checkbox (adapts label per platform)
+        _gpu_label = "Apple GPU (MPS)" if IS_MACOS else "NVIDIA GPU"
         self.gpu_var = ctk.BooleanVar(value=self.gpu_available)
-        self.gpu_cb = ctk.CTkCheckBox(top_frame, text="NVIDIA GPU",
+        self.gpu_cb = ctk.CTkCheckBox(top_frame, text=_gpu_label,
                                        variable=self.gpu_var,
                                        command=self._on_gpu_toggle)
         self.gpu_cb.pack(side="left", padx=(20, 5))
@@ -126,10 +134,10 @@ class MainWindow:
             self.gpu_cb.configure(state="disabled")
             self._tt_gpu = Tooltip(self.gpu_cb, self.t["tooltip_no_gpu"])
         else:
-            self._tt_gpu = Tooltip(self.gpu_cb, f"{self.gpu_name} ({self.vram_gb} GB VRAM)")
+            self._tt_gpu = Tooltip(self.gpu_cb, f"{self.gpu_name} ({self.vram_gb} GB)")
 
         # Live resource label
-        self.hw_label = ctk.CTkLabel(top_frame, text="", font=("Segoe UI", 9),
+        self.hw_label = ctk.CTkLabel(top_frame, text="", font=(self._font, 9),
                                       text_color="#808090")
         self.hw_label.pack(side="left", padx=(20, 5))
         self._update_hw_label()
@@ -303,7 +311,6 @@ class MainWindow:
             return
         # BUG-FIX: close DBs BEFORE deleting directory
         self._close_dbs()
-        import shutil
         shutil.rmtree(self.projects_dir / name, ignore_errors=True)
         self.current_project = None
         self.project_var.set("– Select –")
@@ -313,7 +320,6 @@ class MainWindow:
         name = self.project_var.get()
         if name in ("– Select –", "– No Projects –"):
             return
-        import shutil
         from tkinter import filedialog
         dest = filedialog.asksaveasfilename(
             defaultextension=".zip",
@@ -443,6 +449,7 @@ class MainWindow:
 
     def run(self):
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+        self._load_settings()
         self.root.mainloop()
 
     def _on_close(self):

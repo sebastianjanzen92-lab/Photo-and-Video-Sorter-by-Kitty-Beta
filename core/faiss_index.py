@@ -168,22 +168,26 @@ class FAISSIndex:
         scores = {f: {"centroid": 0.0, "voting": 0.0, "face": 0.0, "text": 0.0}
                   for f in self.top_level_folders}
 
+        # Normalize CLIP embedding once, reuse for all components
+        clip_norm = None
+        clip_norm_2d = None
+        if clip_emb is not None:
+            clip_norm = clip_emb.reshape(-1).astype(np.float32).copy()
+            n = np.linalg.norm(clip_norm)
+            if n > 1e-8:
+                clip_norm /= n
+            clip_norm_2d = clip_norm.reshape(1, -1).copy()
+
         # -- 1. CLIP Centroid Similarity (*0.50) --
-        if clip_emb is not None and self.folder_centroids:
-            q = clip_emb.reshape(-1).astype(np.float32).copy()
-            norm = np.linalg.norm(q)
-            if norm > 1e-8:
-                q /= norm
+        if clip_norm is not None and self.folder_centroids:
             for folder, centroid in self.folder_centroids.items():
-                sim = float(np.dot(q, centroid))
+                sim = float(np.dot(clip_norm, centroid))
                 scores[folder]["centroid"] = max(0.0, sim)
 
         # -- 2. Top-K Voting (*0.30) --
-        if self.clip_index is not None and clip_emb is not None:
-            q = clip_emb.reshape(1, -1).astype(np.float32).copy()
-            faiss.normalize_L2(q)
+        if self.clip_index is not None and clip_norm_2d is not None:
             k_actual = min(k, self.clip_index.ntotal)
-            dists, idxs = self.clip_index.search(q, k_actual)
+            dists, idxs = self.clip_index.search(clip_norm_2d, k_actual)
 
             vote_counts: Counter = Counter()
             vote_sim_sum: Dict[str, float] = defaultdict(float)
@@ -210,14 +214,10 @@ class FAISSIndex:
             self._score_face(face_emb, scores)
 
         # -- 4. Text Prompt Similarity (*0.05) --
-        if clip_emb is not None and self.folder_text_embs:
-            q = clip_emb.reshape(-1).astype(np.float32).copy()
-            norm = np.linalg.norm(q)
-            if norm > 1e-8:
-                q /= norm
+        if clip_norm is not None and self.folder_text_embs:
             for folder, text_emb in self.folder_text_embs.items():
                 if folder in scores:
-                    sim = float(np.dot(q, text_emb))
+                    sim = float(np.dot(clip_norm, text_emb))
                     scores[folder]["text"] = max(0.0, sim)
 
         # -- Weighted Combination --
@@ -322,8 +322,7 @@ class FAISSIndex:
             return 0.0, None
         return float(s[0][0]), self.clip_folders[idx[0][0]]
 
-    def search_face(self, query_emb: Optional[np.ndarray], k: int = 1) -> Tuple[float, Optional[str]]:
-        """Legacy: Search face index. Returns (score, folder_name)."""
+    def search_face(self, query_emb, k=1) -> Tuple[float, Optional[str]]:
         if self.face_index is None or query_emb is None:
             return 0.0, None
         q = query_emb.reshape(1, -1).astype(np.float32).copy()

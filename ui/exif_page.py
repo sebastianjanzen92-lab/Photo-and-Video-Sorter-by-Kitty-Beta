@@ -9,6 +9,9 @@ import logging
 
 from ui.tooltip import Tooltip
 from core.exif_manager import ExifManager
+from core.platform import get_font_family
+
+_FONT = get_font_family()
 
 _logger = logging.getLogger("PhotoSortAI.exif_page")
 
@@ -30,7 +33,7 @@ class ExifPage:
         folder_frame = ctk.CTkFrame(self.parent)
         folder_frame.pack(fill="x", padx=10, pady=(10, 5))
         self.lbl_folder = ctk.CTkLabel(folder_frame, text=t["exif_folder_title"],
-                                        font=("Segoe UI", 13, "bold"))
+                                        font=(_FONT, 13, "bold"))
         self.lbl_folder.pack(anchor="w", padx=10, pady=(8, 2))
         row = ctk.CTkFrame(folder_frame, fg_color="transparent")
         row.pack(fill="x", padx=10, pady=(2, 8))
@@ -44,7 +47,7 @@ class ExifPage:
         opt_frame = ctk.CTkFrame(self.parent)
         opt_frame.pack(fill="x", padx=10, pady=5)
         self.lbl_options = ctk.CTkLabel(opt_frame, text=t["exif_options_title"],
-                                         font=("Segoe UI", 13, "bold"))
+                                         font=(_FONT, 13, "bold"))
         self.lbl_options.pack(anchor="w", padx=10, pady=(8, 2))
 
         self.gps_var = BooleanVar(value=True)
@@ -71,14 +74,14 @@ class ExifPage:
         self.cb_cam.pack(anchor="w", pady=3)
         self._tt_cam = Tooltip(self.cb_cam, t["exif_camera_tooltip"])
 
-        ctk.CTkLabel(opt_frame, text="", font=("Segoe UI", 1)).pack(pady=4)
+        ctk.CTkLabel(opt_frame, text="", font=(_FONT, 1)).pack(pady=4)
 
         # Warning
         warn_frame = ctk.CTkFrame(self.parent, fg_color="#332200")
         warn_frame.pack(fill="x", padx=10, pady=5)
         self.lbl_warning = ctk.CTkLabel(
             warn_frame, text=t["exif_warning"],
-            font=("Segoe UI", 11), text_color="#ffcc00", wraplength=700)
+            font=(_FONT, 11), text_color="#ffcc00", wraplength=700)
         self.lbl_warning.pack(padx=10, pady=10)
 
         # Buttons
@@ -86,7 +89,7 @@ class ExifPage:
         btn_frame.pack(fill="x", padx=10, pady=5)
         self.btn_erase = ctk.CTkButton(
             btn_frame, text=t["exif_btn_erase"], height=40,
-            font=("Segoe UI", 14), fg_color="#cc6600",
+            font=(_FONT, 14), fg_color="#cc6600",
             hover_color="#bb5500", command=self._confirm_erase)
         self.btn_erase.pack(side="left", fill="x", expand=True, padx=(0, 5))
         self.btn_stop = ctk.CTkButton(
@@ -98,7 +101,7 @@ class ExifPage:
         self.progress = ctk.CTkProgressBar(self.parent)
         self.progress.pack(fill="x", padx=10, pady=(5, 2))
         self.progress.set(0)
-        self.progress_label = ctk.CTkLabel(self.parent, text="", font=("Segoe UI", 10))
+        self.progress_label = ctk.CTkLabel(self.parent, text="", font=(_FONT, 10))
         self.progress_label.pack(anchor="e", padx=10)
 
         # Log
@@ -185,7 +188,7 @@ class ExifPage:
                 dialog2,
                 text=f"FINAL WARNING:\n{count} files will be modified permanently.\n"
                      f"This CANNOT be undone!",
-                font=("Segoe UI", 12, "bold"),
+                font=(_FONT, 12, "bold"),
                 text_color="#ff4444", wraplength=400).pack(pady=15)
             btn_row2 = ctk.CTkFrame(dialog2, fg_color="transparent")
             btn_row2.pack(pady=5)

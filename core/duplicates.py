@@ -186,13 +186,15 @@ class DuplicateFinder:
         start_time = time.time()
         self.log_fn(f"DB reference: {len(self.reference_hash_map)} hashes loaded")
 
-        total_check = sum(len(self._scan_files(f)) for f in self.check_folders)
+        # Scan once, reuse lists
+        folder_file_map = {f: self._scan_files(f) for f in self.check_folders}
+        total_check = sum(len(v) for v in folder_file_map.values())
         done = 0
 
         for folder in self.check_folders:
             if self._stop_event.is_set():
                 break
-            check_files = self._scan_files(folder)
+            check_files = folder_file_map[folder]
             self.log_fn(f"Checking: {folder} ({len(check_files)} files)")
 
             for cf in check_files:
@@ -233,13 +235,14 @@ class DuplicateFinder:
 
         self.log_fn(f"Reference: {len(ref_hashes)} unique hashes from {len(ref_files)} files")
 
-        total_check = sum(len(self._scan_files(f)) for f in self.check_folders)
+        folder_file_map = {f: self._scan_files(f) for f in self.check_folders}
+        total_check = sum(len(v) for v in folder_file_map.values())
         done = 0
 
         for folder in self.check_folders:
             if self._stop_event.is_set():
                 break
-            check_files = self._scan_files(folder)
+            check_files = folder_file_map[folder]
             self.log_fn(f"Checking: {folder} ({len(check_files)} files)")
 
             for cf in check_files:

@@ -7,6 +7,9 @@ from typing import Dict, List, Optional
 
 import customtkinter as ctk
 from PIL import Image, ImageDraw, ImageOps
+from core.platform import get_font_family
+
+_FONT = get_font_family()
 
 _logger = logging.getLogger("PhotoSortAI.persons")
 
@@ -29,7 +32,7 @@ class PersonsPage:
         header = ctk.CTkFrame(self.parent)
         header.pack(fill="x", padx=10, pady=(10, 0))
         ctk.CTkLabel(header, text=t["persons_title"],
-                     font=("Segoe UI", 14, "bold")).pack(side="left", padx=10)
+                     font=(_FONT, 14, "bold")).pack(side="left", padx=10)
         self.btn_refresh = ctk.CTkButton(
             header, text=t["persons_btn_refresh"],
             width=110, command=self._refresh)
@@ -47,10 +50,10 @@ class PersonsPage:
 
         self.hint_label = ctk.CTkLabel(
             self.parent, text=t["persons_hint"],
-            font=("Segoe UI", 11), text_color="#909090")
+            font=(_FONT, 11), text_color="#909090")
         self.hint_label.pack(fill="x", padx=14, pady=(4, 0))
         self.status_label = ctk.CTkLabel(
-            self.parent, text="", font=("Segoe UI", 11), text_color="#60b060")
+            self.parent, text="", font=(_FONT, 11), text_color="#60b060")
         self.status_label.pack(fill="x", padx=14)
         self.scroll = ctk.CTkScrollableFrame(self.parent)
         self.scroll.pack(fill="both", expand=True, padx=10, pady=(6, 10))
@@ -58,7 +61,7 @@ class PersonsPage:
         self.summary_frame.pack(fill="x", padx=10, pady=(0, 6))
         self.summary_frame.pack_propagate(False)
         self.summary_label = ctk.CTkLabel(
-            self.summary_frame, text="", font=("Segoe UI", 11))
+            self.summary_frame, text="", font=(_FONT, 11))
         self.summary_label.pack(side="left", padx=10)
 
     # ----------------------------------------------------------------- Load
@@ -112,7 +115,7 @@ class PersonsPage:
 
         if not cluster_data:
             ctk.CTkLabel(self.scroll, text=t["persons_no_clusters"],
-                         font=("Segoe UI", 12),
+                         font=(_FONT, 12),
                          text_color="#909090").grid(
                              row=0, column=0, padx=20, pady=20)
             self.status_label.configure(text="")
@@ -335,7 +338,7 @@ class _ClusterCard:
         else:
             self.img_label = ctk.CTkLabel(
                 self.frame, text="?",
-                font=("Segoe UI", 40),
+                font=(_FONT, 40),
                 text_color="#606070",
                 fg_color=PLACEHOLDER_COLOR,
                 width=COLLAGE_SIZE[0], height=COLLAGE_SIZE[1])
@@ -345,14 +348,14 @@ class _ClusterCard:
             self.frame,
             text=(f"{t['persons_cluster_label']} {cluster_id}"
                   f"  .  {photo_count} {t['persons_photos_label']}"),
-            font=("Segoe UI", 10), text_color="#909090")
+            font=(_FONT, 10), text_color="#909090")
         self.info_label.pack()
 
         self._name_var = ctk.StringVar(value=name)
         self.name_entry = ctk.CTkEntry(
             self.frame, textvariable=self._name_var,
             placeholder_text="Name...",
-            width=CARD_WIDTH - 20, font=("Segoe UI", 12))
+            width=CARD_WIDTH - 20, font=(_FONT, 12))
         self.name_entry.pack(pady=(6, 10))
 
     def get_name(self) -> str:

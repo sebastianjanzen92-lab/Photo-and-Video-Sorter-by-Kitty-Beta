@@ -15,6 +15,9 @@ from ui.tooltip import Tooltip
 from core.pipeline import IndexingPipeline, scan_media, compute_sha256, VIDEO_EXTS
 from core.faiss_index import FAISSIndex, W_CENTROID, W_VOTING, W_FACE, W_TEXT
 from core.tagger import AutoTagger
+from core.platform import get_font_family
+
+_FONT = get_font_family()
 
 _logger = logging.getLogger("PhotoSortAI.sort")
 
@@ -40,7 +43,7 @@ class SortPage:
         ref_frame = ctk.CTkFrame(self.parent)
         ref_frame.pack(fill="x", padx=10, pady=(10, 5))
         self.lbl_ref = ctk.CTkLabel(ref_frame, text=t["sort_ref_title"],
-                     font=("Segoe UI", 13, "bold"))
+                     font=(_FONT, 13, "bold"))
         self.lbl_ref.pack(anchor="w", padx=10, pady=(8, 2))
         row1 = ctk.CTkFrame(ref_frame, fg_color="transparent")
         row1.pack(fill="x", padx=10, pady=2)
@@ -53,7 +56,7 @@ class SortPage:
                                       command=self._start_index)
         self.btn_idx.pack(side="left")
         self._tt_idx = Tooltip(self.btn_idx, t["sort_tooltip_index"])
-        self.ref_info = ctk.CTkLabel(ref_frame, text="", font=("Segoe UI", 10),
+        self.ref_info = ctk.CTkLabel(ref_frame, text="", font=(_FONT, 10),
                                       text_color="#4ecca3")
         self.ref_info.pack(anchor="w", padx=10, pady=(0, 8))
 
@@ -61,7 +64,7 @@ class SortPage:
         uns_frame = ctk.CTkFrame(self.parent)
         uns_frame.pack(fill="x", padx=10, pady=5)
         self.lbl_uns = ctk.CTkLabel(uns_frame, text=t["sort_unsorted_title"],
-                     font=("Segoe UI", 13, "bold"))
+                     font=(_FONT, 13, "bold"))
         self.lbl_uns.pack(anchor="w", padx=10, pady=(8, 2))
         row2 = ctk.CTkFrame(uns_frame, fg_color="transparent")
         row2.pack(fill="x", padx=10, pady=2)
@@ -70,7 +73,7 @@ class SortPage:
         self.btn_browse_uns = ctk.CTkButton(row2, text=t["sort_btn_browse"], width=80,
                                              command=self._browse_unsorted)
         self.btn_browse_uns.pack(side="left", padx=5)
-        self.uns_info = ctk.CTkLabel(uns_frame, text="", font=("Segoe UI", 10),
+        self.uns_info = ctk.CTkLabel(uns_frame, text="", font=(_FONT, 10),
                                       text_color="#4ecca3")
         self.uns_info.pack(anchor="w", padx=10, pady=(0, 8))
 
@@ -78,7 +81,7 @@ class SortPage:
         out_frame = ctk.CTkFrame(self.parent)
         out_frame.pack(fill="x", padx=10, pady=5)
         self.lbl_out = ctk.CTkLabel(out_frame, text=t["sort_output_title"],
-                     font=("Segoe UI", 13, "bold"))
+                     font=(_FONT, 13, "bold"))
         self.lbl_out.pack(anchor="w", padx=10, pady=(8, 2))
         row3 = ctk.CTkFrame(out_frame, fg_color="transparent")
         row3.pack(fill="x", padx=10, pady=2)
@@ -92,13 +95,13 @@ class SortPage:
         thr_frame = ctk.CTkFrame(self.parent, fg_color="transparent")
         thr_frame.pack(fill="x", padx=10, pady=2)
         self.lbl_threshold = ctk.CTkLabel(thr_frame, text=t["sort_threshold"],
-                                           font=("Segoe UI", 11))
+                                           font=(_FONT, 11))
         self.lbl_threshold.pack(side="left")
         self.threshold_var = ctk.IntVar(value=75)
         self.threshold_slider = ctk.CTkSlider(thr_frame, from_=50, to=99,
                                                variable=self.threshold_var, width=200)
         self.threshold_slider.pack(side="left", padx=5)
-        self.thr_label = ctk.CTkLabel(thr_frame, text="75%", font=("Segoe UI", 11))
+        self.thr_label = ctk.CTkLabel(thr_frame, text="75%", font=(_FONT, 11))
         self.thr_label.pack(side="left")
         self.threshold_slider.configure(command=lambda v: self.thr_label.configure(text=f"{int(v)}%"))
         self._tt_threshold = Tooltip(self.threshold_slider, t["sort_tooltip_threshold"])
@@ -110,7 +113,7 @@ class SortPage:
         btn_frame = ctk.CTkFrame(self.parent, fg_color="transparent")
         btn_frame.pack(fill="x", padx=10, pady=5)
         self.btn_sort = ctk.CTkButton(btn_frame, text=t["sort_btn_start"], height=40,
-                                       font=("Segoe UI", 14), command=self._start_sort)
+                                       font=(_FONT, 14), command=self._start_sort)
         self.btn_sort.pack(side="left", fill="x", expand=True, padx=(0, 5))
         self.btn_pause = ctk.CTkButton(btn_frame, text=t["sort_btn_pause"], width=80, height=40,
                                         fg_color="#cc9900", hover_color="#bb8800",
@@ -125,7 +128,7 @@ class SortPage:
         self.progress = ctk.CTkProgressBar(self.parent, width=600)
         self.progress.pack(fill="x", padx=10, pady=(5, 2))
         self.progress.set(0)
-        self.progress_label = ctk.CTkLabel(self.parent, text="", font=("Segoe UI", 10))
+        self.progress_label = ctk.CTkLabel(self.parent, text="", font=(_FONT, 10))
         self.progress_label.pack(anchor="e", padx=10)
 
         # Export buttons
@@ -507,6 +510,10 @@ class SortPage:
             start = time.time()
             sort_rows = []
 
+            # Cache per-folder thresholds once before the loop
+            _cfg = self.mw.load_project_config()
+            _folder_thresholds = _cfg.get("folder_thresholds", {})
+
             for i, f in enumerate(all_files):
                 if self._stop_event.is_set():
                     break
@@ -525,8 +532,8 @@ class SortPage:
                     score, folder, detail_scores = faiss_idx.search_combined(
                         clip_emb, face_emb, k=10)
 
-                    # Per-folder threshold override (falls back to global)
-                    eff_threshold = self._effective_threshold(folder, threshold)
+                    # Per-folder threshold override (cached, falls back to global)
+                    eff_threshold = _folder_thresholds.get(folder, threshold) if folder else threshold
                     if score >= eff_threshold and folder:
                         target_dir = output_dir / folder
                         matched += 1
@@ -538,18 +545,20 @@ class SortPage:
                     row["target_folder"] = folder
                     row["score"] = round(float(score), 4)
 
-                    # Compute SHA256 before move
-                    src_hash = compute_sha256(str(f))
+                    # Hash + verify only for cross-device moves (same-device = atomic rename)
+                    src_stat = f.stat()
+                    target_dir.mkdir(parents=True, exist_ok=True)
+                    cross_device = src_stat.st_dev != target_dir.stat().st_dev
+                    src_hash = compute_sha256(str(f)) if cross_device else ""
 
-                    # Safe move with collision handling
                     dest = self._safe_move(f, target_dir)
 
-                    # Verify after move
-                    dst_hash = compute_sha256(str(dest))
-                    if src_hash and dst_hash and src_hash != dst_hash:
-                        self.log(f"  VERIFY FAILED: {f.name} -> hash mismatch!")
-                        errors += 1
-                        row["status"] = "VERIFY_FAILED"
+                    if cross_device and src_hash:
+                        dst_hash = compute_sha256(str(dest))
+                        if dst_hash != src_hash:
+                            self.log(f"  VERIFY FAILED: {f.name} -> hash mismatch!")
+                            errors += 1
+                            row["status"] = "VERIFY_FAILED"
 
                 except Exception as e:
                     self.log(f"  Error: {f.name}: {e}")
@@ -684,8 +693,89 @@ class SortPage:
         dlg.transient(self.mw.root)
 
         ctk.CTkLabel(dlg, text=t["sort_per_folder_hint"],
-                     font=("Segoe UI", 10), wraplength=480, justify="left"
-                     ).pack(anchor="w", padx=12, pady=(10, 6))
+                     wraplength=480).pack(padx=10, pady=(10, 5))
 
-        scroll = ctk.CTkScrollableFrame(dlg, height=380)
-        scrol
+        scroll = ctk.CTkScrollableFrame(dlg, width=480, height=340)
+        scroll.pack(padx=10, pady=5, fill="both", expand=True)
+
+        entries: dict = {}
+        for folder in folders:
+            row = ctk.CTkFrame(scroll)
+            row.pack(fill="x", padx=5, pady=2)
+            ctk.CTkLabel(row, text=folder, width=260, anchor="w").pack(side="left", padx=5)
+            var = ctk.StringVar(value=str(per.get(folder, "")))
+            ent = ctk.CTkEntry(row, textvariable=var, width=100,
+                               placeholder_text="global")
+            ent.pack(side="right", padx=5)
+            entries[folder] = var
+
+        def save():
+            result = {}
+            for folder, var in entries.items():
+                val = var.get().strip()
+                if val:
+                    try:
+                        result[folder] = float(val)
+                    except ValueError:
+                        pass
+            cfg["folder_thresholds"] = result
+            self.mw.save_project_config(cfg)
+            self.log(f"Per-folder thresholds saved: {len(result)} overrides")
+            dlg.destroy()
+
+        ctk.CTkButton(dlg, text=t.get("sort_per_folder_save", "Save"),
+                       command=save).pack(pady=10)
+
+    def _effective_threshold(self, folder: str, global_threshold: float) -> float:
+        """Return per-folder threshold override or global fallback."""
+        if not folder:
+            return global_threshold
+        cfg = self.mw.load_project_config()
+        per = cfg.get("folder_thresholds", {})
+        return per.get(folder, global_threshold)
+
+    def _export_sort(self, fmt: str):
+        """Export per-file sort log as CSV or XLSX."""
+        if not self._last_sort_rows:
+            self.log("No sort data to export.")
+            return
+        from core.exporters import export_sort
+        proj = self.mw.get_project_dir()
+        ts = time.strftime('%Y-%m-%d_%H-%M')
+        base = (proj / f"sort_log_{ts}") if proj else None
+        if base is None:
+            path = filedialog.asksaveasfilename(
+                defaultextension=f".{fmt}",
+                filetypes=[(fmt.upper(), f"*.{fmt}")],
+                initialfile=f"sort_log_{ts}.{fmt}")
+            if not path:
+                return
+            base = Path(path).with_suffix("")
+        try:
+            out = export_sort(self._last_sort_rows, base, fmt=fmt)
+            self.log(f"Sort log exported: {out}")
+        except Exception as e:
+            self.log(f"Export failed: {e}")
+
+    def _export_sort_report(self, matched: int, nach: int, errors: int,
+                            duration: str, total: int):
+        """Write a human-readable sort summary to the project folder."""
+        proj = self.mw.get_project_dir()
+        if not proj:
+            return
+        from datetime import datetime
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        path = proj / f"sort_report_{ts}.txt"
+        try:
+            with open(str(path), "w", encoding="utf-8") as f:
+                f.write("PhotoSort AI - Sort Report\n")
+                f.write(f"{'=' * 40}\n")
+                f.write(f"Date: {datetime.now().isoformat()}\n")
+                f.write(f"Total files: {total}\n")
+                f.write(f"Matched: {matched}\n")
+                f.write(f"Moved to Nachsortieren: {nach}\n")
+                f.write(f"Errors: {errors}\n")
+                f.write(f"Duration: {duration}\n")
+            self.log(f"Sort report saved: {path.name}")
+        except Exception as e:
+            self.log(f"Failed to write sort report: {e}")

@@ -1,1 +1,1 @@
-# PhotoSort AI v3 - UI modules
+# PhotoSort AI v3 - Core modules

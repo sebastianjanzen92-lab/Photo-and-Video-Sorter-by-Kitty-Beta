@@ -2,6 +2,9 @@
 
 import tkinter as tk
 from typing import Optional
+from core.platform import get_font_family
+
+_FONT = get_font_family()
 
 
 class Tooltip:
@@ -36,7 +39,7 @@ class Tooltip:
         self._tip.wm_overrideredirect(True)
         self._tip.wm_geometry(f"+{x}+{y}")
         self._tip.attributes("-topmost", True)
-        label = tk.Label(self._tip, text=self.text, font=("Segoe UI", 9),
+        label = tk.Label(self._tip, text=self.text, font=(_FONT, 9),
                          bg="#2d2d4a", fg="#d0d0e0", padx=8, pady=4,
                          relief="solid", borderwidth=1)
         label.pack()

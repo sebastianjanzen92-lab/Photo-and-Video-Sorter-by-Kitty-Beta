@@ -1,13 +1,15 @@
-"""Multi-threaded pipeline: HDD prefetch → GPU CLIP batch → CPU face detection → DB write.
+"""Multi-threaded pipeline: IO prefetch → GPU CLIP batch → CPU face detection → DB write.
 
 Architecture:
     io_reader (Thread)  →  prefetch_q  →  gpu_processor (Thread)  →  result_q  →  cpu_processor
 
 Resource caps and queue depth are read live from ``ResourceMonitor`` so
 the pipeline can adapt to system pressure during a long run.  Per-batch
-cleanup (``del`` + ``gc.collect()`` + ``torch.cuda.empty_cache()``)
+cleanup (``del`` + ``gc.collect()`` + ``release_gpu_cache()``)
 keeps RAM/VRAM bounded; BGR views are derived on demand in the CPU
 stage to avoid duplicating decoded image memory in the prefetch queue.
+
+Cross-platform: Uses core.platform for GPU cache release and worker tuning.
 """
 
 import threading
@@ -28,6 +30,7 @@ _logger = logging.getLogger("PhotoSortAI.pipeline")
 
 from core.mixins import PausableWorker
 from core.magic_bytes import validate_image
+from core.platform import release_gpu_cache, get_multiprocessing_context, IS_LINUX
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tiff", ".webp"}
 VIDEO_EXTS = {".mp4", ".avi", ".mov", ".mkv", ".wmv", ".flv", ".webm"}
@@ -164,6 +167,7 @@ class IndexingPipeline(PausableWorker):
     def _maybe_flush(self):
         if self.processed_since_flush >= self.flush_interval:
             self.log_fn(f"  Flushing DB to disk at {self.done}/{self.total}...")
+            self.db.commit()
             self.db.flush_to_disk()
             self.processed_since_flush = 0
 
@@ -196,13 +200,19 @@ class IndexingPipeline(PausableWorker):
                 self._wait_if_paused()
                 self._throttle()
                 key = str(img_path.relative_to(self.ref_base))
-                mt = img_path.stat().st_mtime
+                try:
+                    mt = img_path.stat().st_mtime
+                except OSError:
+                    self._bump_skipped()
+                    continue
                 if key in indexed_paths and indexed_paths[key] == mt:
                     self._bump_skipped()
                     continue
                 try:
-                    # Magic-byte check: skip files with mismatched header
-                    ok, declared, actual = validate_image(img_path)
+                    # Read header once, reuse for magic-byte check
+                    with open(img_path, "rb") as fh:
+                        header = fh.read(16)
+                    ok, declared, actual = validate_image(img_path, header=header)
                     if not ok:
                         _logger.warning(
                             f"io_reader skip {img_path.name}: magic mismatch "
@@ -260,7 +270,7 @@ class IndexingPipeline(PausableWorker):
                     self._throttle()
 
                     desired_workers = max(1, self._live_workers())
-                    if desired_workers != current_pool_size:
+                    if abs(desired_workers - current_pool_size) >= 2:
                         pool.shutdown(wait=True)
                         pool = ThreadPoolExecutor(max_workers=desired_workers,
                                                   thread_name_prefix="cpu_proc")
@@ -290,14 +300,14 @@ class IndexingPipeline(PausableWorker):
 
                     if entries:
                         self.db.upsert_batch(entries)
-                    last_name = metas[-1][0].split(os.sep)[-1] if metas else ""
+                    last_name = metas[-1][0].replace("\\", "/").split("/")[-1] if metas else ""
                     self._set_label(last_name)
                     self._emit_progress(force=True)
                     self._maybe_flush()
 
                     del clip_embs, pil_imgs, metas, entries, futures
                     gc.collect()
-                    self.ai.release_gpu_cache()
+                    self.ai.release_cache()
             finally:
                 pool.shutdown(wait=False)
 
@@ -352,7 +362,8 @@ class IndexingPipeline(PausableWorker):
                 sha = compute_sha256(str(vid_path))
                 cb = ce.tobytes() if ce is not None else None
                 fb = fe.tobytes() if fe is not None else None
-                self.db.upsert(key, rel, mt, cb, fb, sha, None)
+                self.db.upsert(key, rel, mt, cb, fb, sha, None,
+                               auto_commit=False)
                 self._bump_done()
             except Exception as e:
                 _logger.error(f"Video error {vid_path.name}: {e}")
@@ -362,7 +373,7 @@ class IndexingPipeline(PausableWorker):
                 self._emit_progress()
                 self._maybe_flush()
                 gc.collect()
-                self.ai.release_gpu_cache()
+                self.ai.release_cache()
 
         workers = max(VIDEO_WORKERS_FLOOR,
                       min(VIDEO_WORKERS_CEIL, self._live_workers()))

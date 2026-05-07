@@ -84,6 +84,13 @@ class ResourceMonitor:
         self._thread: Optional[threading.Thread] = None
 
     def _batch_bounds(self):
+        from core.platform import IS_MACOS
+        if self._gpu and IS_MACOS:
+            # MPS: unified memory, be conservative – compete with system RAM
+            # Apple Silicon typically 8-36 GB shared, use medium tier
+            if self._vram_total_gb >= 16:
+                return GPU_BATCH_MEDIUM_INIT, GPU_BATCH_MEDIUM_CEIL
+            return CPU_BATCH_INIT, GPU_BATCH_MEDIUM_CEIL
         if self._gpu and self._vram_total_gb >= 8:
             return GPU_BATCH_LARGE_INIT, GPU_BATCH_LARGE_CEIL
         if self._gpu and self._vram_total_gb >= 4:
@@ -107,6 +114,8 @@ class ResourceMonitor:
 
     def stop(self):
         self._stop.set()
+        if self._thread and self._thread.is_alive():
+            self._thread.join(timeout=5.0)
 
     def get_snapshot(self) -> Dict:
         with self._lock:
@@ -154,11 +163,8 @@ class ResourceMonitor:
         vram_used_pct = 0.0
         if self._gpu:
             try:
-                import torch
-                if torch.cuda.is_available():
-                    reserved = torch.cuda.memory_reserved(0)
-                    total = torch.cuda.get_device_properties(0).total_memory
-                    vram_used_pct = reserved / total * 100 if total else 0
+                from core.platform import get_vram_used_pct
+                vram_used_pct = get_vram_used_pct()
             except Exception:
                 pass
 
@@ -244,5 +250,16 @@ class ResourceMonitor:
                 "num_workers": new_workers,
                 "prefetch_qsize": new_prefetch,
                 "should_pause": should_pause,
+                "cpu_target": CPU_TARGET_PCT,
+                "ram_target": RAM_USED_TARGET_PCT,
+                "vram_target": VRAM_TARGET_PCT,
                 "throttle_reason": reason,
             })
+
+        if reason:
+            _logger.debug(
+                f"[Monitor] {reason}  workers={new_workers}  "
+                f"batch={new_batch}  prefetch={new_prefetch}  "
+                f"cpu={cpu_pct:.0f}%  ram_avail={ram_avail_pct:.0f}%  "
+                f"vram={vram_used_pct:.0f}%"
+            )

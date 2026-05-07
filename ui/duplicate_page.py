@@ -11,6 +11,9 @@ import logging
 from ui.tooltip import Tooltip
 from core.duplicates import DuplicateFinder
 from core.restore import save_move_log, list_restore_logs, restore_moves
+from core.platform import get_font_family
+
+_FONT = get_font_family()
 
 _logger = logging.getLogger("PhotoSortAI.dup_page")
 
@@ -27,6 +30,7 @@ class DuplicatePage:
         # Imported DB rows: list of (file_path, sha256, phash) triples.
         # Hash map is built per-run from these depending on the active mode.
         self.imported_db_rows: List = []
+        self._is_paused = False
         self._build_ui()
 
     def _build_ui(self):
@@ -36,10 +40,10 @@ class DuplicatePage:
         ref_frame = ctk.CTkFrame(self.parent)
         ref_frame.pack(fill="x", padx=10, pady=(10, 5))
         self.lbl_ref = ctk.CTkLabel(ref_frame, text=t["dup_ref_title"],
-                                     font=("Segoe UI", 13, "bold"))
+                                     font=(_FONT, 13, "bold"))
         self.lbl_ref.pack(anchor="w", padx=10, pady=(8, 2))
         self.lbl_ref_hint = ctk.CTkLabel(ref_frame, text=t["dup_ref_hint"],
-                                          font=("Segoe UI", 9), text_color="#808090")
+                                          font=(_FONT, 9), text_color="#808090")
         self.lbl_ref_hint.pack(anchor="w", padx=10, pady=(0, 2))
         row1 = ctk.CTkFrame(ref_frame, fg_color="transparent")
         row1.pack(fill="x", padx=10, pady=(2, 4))
@@ -58,7 +62,7 @@ class DuplicatePage:
         row_header = ctk.CTkFrame(chk_frame, fg_color="transparent")
         row_header.pack(fill="x", padx=10, pady=(8, 2))
         self.lbl_check = ctk.CTkLabel(row_header, text=t["dup_check_title"],
-                                       font=("Segoe UI", 13, "bold"))
+                                       font=(_FONT, 13, "bold"))
         self.lbl_check.pack(side="left")
         self.btn_add_folder = ctk.CTkButton(row_header, text=t["dup_add_folder"], width=130,
                                              command=self._add_check_folder)
@@ -69,7 +73,7 @@ class DuplicatePage:
         self.folder_listbox.configure(state="disabled")
 
         self.lbl_hint = ctk.CTkLabel(chk_frame, text=t["dup_hint"],
-                                      font=("Segoe UI", 9), text_color="#808090")
+                                      font=(_FONT, 9), text_color="#808090")
         self.lbl_hint.pack(anchor="w", padx=10, pady=(0, 4))
 
         self.btn_clear_folders = ctk.CTkButton(chk_frame, text=t["dup_clear_all"], width=100,
@@ -81,7 +85,7 @@ class DuplicatePage:
         out_frame = ctk.CTkFrame(self.parent)
         out_frame.pack(fill="x", padx=10, pady=5)
         self.lbl_out = ctk.CTkLabel(out_frame, text=t["dup_output_title"],
-                                     font=("Segoe UI", 13, "bold"))
+                                     font=(_FONT, 13, "bold"))
         self.lbl_out.pack(anchor="w", padx=10, pady=(8, 2))
         row_out = ctk.CTkFrame(out_frame, fg_color="transparent")
         row_out.pack(fill="x", padx=10, pady=(2, 8))
@@ -95,7 +99,7 @@ class DuplicatePage:
         mode_frame = ctk.CTkFrame(self.parent, fg_color="transparent")
         mode_frame.pack(fill="x", padx=10, pady=5)
         self.lbl_mode = ctk.CTkLabel(mode_frame, text=t["dup_mode_label"],
-                                      font=("Segoe UI", 12))
+                                      font=(_FONT, 12))
         self.lbl_mode.pack(side="left", padx=(0, 10))
         self.mode_var = StringVar(value="sha256")
         self.rb_exact = ctk.CTkRadioButton(mode_frame, text=t["dup_mode_exact"],
@@ -122,14 +126,14 @@ class DuplicatePage:
 
         self.import_info_var = StringVar(value="")
         ctk.CTkLabel(mode_frame, textvariable=self.import_info_var,
-                     font=("Segoe UI", 9), text_color="#4ecca3"
+                     font=(_FONT, 9), text_color="#4ecca3"
                      ).pack(side="left", padx=10)
 
         # Buttons
         btn_frame = ctk.CTkFrame(self.parent, fg_color="transparent")
         btn_frame.pack(fill="x", padx=10, pady=5)
         self.btn_start = ctk.CTkButton(btn_frame, text=t["dup_btn_start"], height=40,
-                                        font=("Segoe UI", 14), command=self._start)
+                                        font=(_FONT, 14), command=self._start)
         self.btn_start.pack(side="left", fill="x", expand=True, padx=(0, 5))
         self.btn_pause = ctk.CTkButton(btn_frame, text=t["dup_btn_pause"], width=80, height=40,
                                         fg_color="#cc9900", hover_color="#bb8800",
@@ -144,14 +148,14 @@ class DuplicatePage:
         self.progress = ctk.CTkProgressBar(self.parent)
         self.progress.pack(fill="x", padx=10, pady=(5, 2))
         self.progress.set(0)
-        self.progress_label = ctk.CTkLabel(self.parent, text="", font=("Segoe UI", 10))
+        self.progress_label = ctk.CTkLabel(self.parent, text="", font=(_FONT, 10))
         self.progress_label.pack(anchor="e", padx=10)
 
         # Restore section
         restore_frame = ctk.CTkFrame(self.parent)
         restore_frame.pack(fill="x", padx=10, pady=(10, 5))
         self.lbl_restore = ctk.CTkLabel(restore_frame, text=t["dup_restore_title"],
-                                         font=("Segoe UI", 13, "bold"))
+                                         font=(_FONT, 13, "bold"))
         self.lbl_restore.pack(anchor="w", padx=10, pady=(8, 2))
         self.restore_menu_var = StringVar(value=t["dup_restore_select"])
         self.restore_menu = ctk.CTkOptionMenu(restore_frame, variable=self.restore_menu_var,
@@ -349,10 +353,8 @@ class DuplicatePage:
         self.lbl_restore.configure(text=t["dup_restore_title"])
         self.btn_restore.configure(text=t["dup_restore_btn"])
         self._tt_restore.update_text(t["dup_restore_tooltip"])
-        # Pause/Resume state
-        cur = self.btn_pause.cget("text")
-        # detect pause state by checking against known pause texts
-        if cur in ("Pause", "Pause"):
+        # Pause/Resume state – use internal flag, not button text
+        if not self._is_paused:
             self.btn_pause.configure(text=t["dup_btn_pause"])
         else:
             self.btn_pause.configure(text=t["dup_btn_resume"])
@@ -360,11 +362,13 @@ class DuplicatePage:
     def _toggle_pause(self):
         t = self.mw.t
         if self._finder:
-            if self.btn_pause.cget("text") in ("Pause", "Pause"):
+            if not self._is_paused:
                 self._finder.pause()
+                self._is_paused = True
                 self.btn_pause.configure(text=t["dup_btn_resume"])
             else:
                 self._finder.resume()
+                self._is_paused = False
                 self.btn_pause.configure(text=t["dup_btn_pause"])
 
     def _stop(self):
@@ -382,13 +386,12 @@ class DuplicatePage:
         from core.exporters import export_duplicates
         rows = []
         for m in self._last_dup_moves:
-            # Move records may use various keys; normalize.
             rows.append({
-                "src_path": m.get("src", m.get("source", m.get("from", ""))),
-                "dst_path": m.get("dst", m.get("dest", m.get("to", ""))),
+                "src_path": m.get("original_path", ""),
+                "dst_path": m.get("moved_to", ""),
                 "hash":     m.get("hash", ""),
-                "action":   m.get("action", "moved"),
-                "ref_path": m.get("ref", m.get("reference", "")),
+                "action":   "moved",
+                "ref_path": m.get("matched_reference", ""),
             })
         proj = self.mw.get_project_dir()
         ts = time.strftime('%Y-%m-%d_%H-%M')
@@ -431,26 +434,38 @@ class DuplicatePage:
         log_path = Path(self._restore_logs[idx]["path"])
 
         def drive_dialog(original_path: str) -> str:
+            """Show drive-not-found dialog on the main thread (thread-safe)."""
             result = {"path": ""}
-            dialog = ctk.CTkToplevel(self.parent)
-            dialog.title("Drive Not Found")
-            dialog.geometry("450x150")
-            dialog.transient(self.mw.root)
-            dialog.grab_set()
-            ctk.CTkLabel(dialog, text=f"Drive not found for:\n{original_path}\n\nChoose alternative location:").pack(pady=10)
+            event = threading.Event()
 
-            def browse():
-                d = filedialog.askdirectory(parent=dialog, title="Select Alternative Location")
-                if d:
-                    result["path"] = d
-                dialog.destroy()
+            def _show_dialog():
+                dialog = ctk.CTkToplevel(self.parent)
+                dialog.title("Drive Not Found")
+                dialog.geometry("450x150")
+                dialog.transient(self.mw.root)
+                dialog.grab_set()
+                ctk.CTkLabel(dialog, text=f"Drive not found for:\n{original_path}\n\nChoose alternative location:").pack(pady=10)
 
-            def skip():
-                dialog.destroy()
+                def browse():
+                    d = filedialog.askdirectory(parent=dialog, title="Select Alternative Location")
+                    if d:
+                        result["path"] = d
+                    dialog.destroy()
 
-            ctk.CTkButton(dialog, text="Browse", command=browse).pack(side="left", padx=20, pady=10)
-            ctk.CTkButton(dialog, text="Skip", command=skip).pack(side="right", padx=20, pady=10)
-            dialog.wait_window()
+                def skip():
+                    dialog.destroy()
+
+                def on_close():
+                    dialog.destroy()
+
+                dialog.protocol("WM_DELETE_WINDOW", on_close)
+                ctk.CTkButton(dialog, text="Browse", command=browse).pack(side="left", padx=20, pady=10)
+                ctk.CTkButton(dialog, text="Skip", command=skip).pack(side="right", padx=20, pady=10)
+                dialog.wait_window()
+                event.set()
+
+            self.parent.after(0, _show_dialog)
+            event.wait()
             return result["path"]
 
         def run():
