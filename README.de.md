@@ -1,6 +1,6 @@
 # PhotoSort AI v3
 
-**KI-gestützte Foto- und Video-Sortierung für Windows.**
+**KI-gestützte Foto- und Video-Sortierung für Windows, macOS und Linux.**
 
 PhotoSort AI analysiert deine Fotos und Videos mit CLIP + Gesichtserkennung und sortiert sie automatisch in deine bestehende Ordnerstruktur — ohne manuelle Regeln, ohne Cloud.
 
@@ -51,9 +51,9 @@ PhotoSort AI analysiert deine Fotos und Videos mit CLIP + Gesichtserkennung und 
 
 ## Voraussetzungen
 
-- Python 3.10.11 (exakt — [Download](https://www.python.org/downloads/release/python-31011/))
-- Windows 10/11
-- NVIDIA GPU optional (beschleunigt die Indexierung ~5–10×)
+- Python **3.10.x** (beliebige Patch-Version — `insightface` / `onnxruntime-gpu` liefern nur cp310-Wheels, 3.11+ wird **nicht** unterstützt)
+- Windows 10/11, macOS 12+ (Intel oder Apple Silicon) oder Linux (getestet: Ubuntu 22.04, Fedora 38+)
+- GPU optional: NVIDIA (CUDA 12.1) unter Win/Linux, Apple Silicon MPS unter macOS — beschleunigt Indexierung ~5–10×
 
 ---
 
@@ -64,17 +64,23 @@ git clone https://github.com/DEINNAME/PhotoSortAI_v3.git
 cd PhotoSortAI_v3
 ```
 
-**Windows (empfohlen):**
+**Windows:**
 ```
 Doppelklick auf start.bat
 ```
 
-**Manuell:**
+**macOS / Linux:**
 ```bash
-py -3.10 photosort_ai.py
+chmod +x start.sh && ./start.sh
 ```
 
-Beim ersten Start werden alle Abhängigkeiten automatisch installiert (PyTorch ~2 GB, InsightFace ~500 MB). Dauer: ca. 5–15 Min je nach Verbindung.
+**Manuell (jedes OS):**
+```bash
+py -3.10 photosort_ai.py        # Windows
+python3.10 photosort_ai.py      # macOS / Linux
+```
+
+Beim ersten Start werden alle Abhängigkeiten automatisch installiert (PyTorch ~2 GB, InsightFace ~500 MB). Dauer: ca. 5–15 Min je nach Verbindung. Der Installer validiert die gepinnten Versionen und erzwingt ein Force-Reinstall bei ABI-Konflikten (z. B. numpy 2.x ⇆ faiss-cpu 1.8.0), um Boot-Loops zu verhindern.
 
 ---
 
@@ -130,9 +136,10 @@ Multi-Thread-Pipeline mit adaptiver Ressourcenverwaltung. RAM-first SQLite-Daten
 ## Roadmap
 
 - [x] Batch-Export-Report als CSV/Excel
-- [ ] macOS-Support
+- [x] macOS- / Linux-Support (3.0.2)
 - [ ] Drag & Drop für Referenzordner
 - [ ] Installer / One-click EXE
+- [ ] Notarized DMG / Linux AppImage
 
 ---
 

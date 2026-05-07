@@ -1,13 +1,20 @@
-"""Dependency management: install missing packages from a pinned requirements list.
+"""Dependency management with version-validation and bootloop guard.
 
 Cross-platform installer:
   - Windows/Linux: CUDA torch + onnxruntime-gpu
   - macOS: Default torch (MPS on Apple Silicon) + onnxruntime (CPU)
-  - Fallback: CPU-only everywhere
 
-Auto-update is removed; only first-run installer remains with pinned versions.
+v3.0.2 boot-loop fix:
+  - Validates pinned version against installed module version.
+  - Re-installs with --force-reinstall on version mismatch (closes the
+    "import OK at wrong version" gap that left numpy 2.x running in front
+    of faiss-cpu==1.8.0, which is built for numpy 1.x).
+  - Force-reinstalls ABI partners together (faiss <-> numpy 1.x).
+  - PSAI_INSTALL_ATTEMPT counter prevents infinite restart loops.
 """
 
+import os
+import re
 import subprocess
 import sys
 import importlib
@@ -26,7 +33,6 @@ from core.platform import (
 
 _logger = logging.getLogger("PhotoSortAI.installer")
 
-# (importable_name, pip_install_spec). Version pins must match requirements.txt.
 REQUIRED: List[Tuple[str, str]] = [
     ("customtkinter",  "customtkinter==5.2.2"),
     ("open_clip",      "open-clip-torch==2.24.0"),
@@ -41,11 +47,67 @@ REQUIRED: List[Tuple[str, str]] = [
     ("psutil",         "psutil==5.9.8"),
 ]
 
+# When key import fails, force-reinstall the listed pip specs alongside.
+ABI_PARTNERS = {"faiss": ["numpy==1.26.4"]}
+
 PIP_TIMEOUT_SEC = 600
+MAX_INSTALL_ATTEMPTS = 3
+ATTEMPT_ENV = "PSAI_INSTALL_ATTEMPT"
+
+
+def _parse_pin(spec: str) -> Optional[str]:
+    m = re.match(r"^[A-Za-z0-9_\-\.]+==([0-9][0-9A-Za-z\.\-+]*)$", spec)
+    return m.group(1) if m else None
+
+
+_PIP_ALIASES = {"cv2": "opencv-python-headless", "PIL": "Pillow",
+                "sklearn": "scikit-learn", "faiss": "faiss-cpu",
+                "open_clip": "open-clip-torch"}
+
+
+def _module_version(mod_name: str) -> Optional[str]:
+    # Prefer pip metadata: many packages truncate __version__ (e.g. cv2 reports
+    # "4.10.0" while pip pin is "4.10.0.84"), causing false version mismatches.
+    try:
+        from importlib.metadata import version as _v
+        return _v(_PIP_ALIASES.get(mod_name, mod_name))
+    except Exception:
+        pass
+    try:
+        m = importlib.import_module(mod_name)
+    except Exception:
+        return None
+    for attr in ("__version__", "VERSION", "version"):
+        v = getattr(m, attr, None)
+        if isinstance(v, str):
+            return v
+        if isinstance(v, tuple):
+            return ".".join(str(x) for x in v)
+    return None
+
+
+def _versions_match(installed: str, pinned: str) -> bool:
+    """Component-wise equality; shorter version accepted as prefix of longer.
+
+    Tolerates module-reported versions that omit build-suffix segments
+    (e.g. cv2 "4.10.0" ≡ pinned "4.10.0.84").
+    """
+    def _parts(v: str):
+        return [p for p in re.split(r"[.\-+]", v) if p]
+    a, b = _parts(installed), _parts(pinned)
+    n = min(len(a), len(b))
+    return a[:n] == b[:n]
+
+
+def _try_import(mod_name: str) -> Tuple[bool, Optional[str]]:
+    try:
+        importlib.import_module(mod_name)
+        return True, None
+    except Exception as e:
+        return False, f"{type(e).__name__}: {e}"
 
 
 def _check_torch_gpu() -> bool:
-    """Check if torch has the expected GPU backend for this platform."""
     try:
         import torch
         if IS_MACOS:
@@ -62,7 +124,6 @@ def _check_torch_gpu() -> bool:
 
 
 def _check_onnx() -> bool:
-    """Check if onnxruntime is installed (with GPU on Win/Linux)."""
     try:
         import onnxruntime
         if IS_MACOS:
@@ -72,16 +133,44 @@ def _check_onnx() -> bool:
         return False
 
 
-def find_missing_deps() -> List[Tuple[str, str]]:
-    """Return [(module, install_spec), ...] for missing packages."""
-    missing: List[Tuple[str, str]] = []
+def find_missing_deps() -> List[Tuple[str, str, bool]]:
+    """Return [(module, install_spec, force_reinstall), ...]."""
+    missing: List[Tuple[str, str, bool]] = []
+    forced_extras: set = set()
+
     for mod, spec in REQUIRED:
-        try:
-            importlib.import_module(mod)
-            _logger.info(f"  OK: {mod}")
-        except ImportError:
-            _logger.warning(f"  MISSING: {mod} ({spec})")
-            missing.append((mod, spec))
+        ok, err = _try_import(mod)
+        pinned = _parse_pin(spec)
+        installed = _module_version(mod) if ok else None
+
+        if not ok:
+            _logger.warning(f"  MISSING: {mod} ({spec}) [{err}]")
+            missing.append((mod, spec, True))
+            for extra in ABI_PARTNERS.get(mod, []):
+                forced_extras.add(extra)
+            continue
+
+        if pinned and installed and not _versions_match(installed, pinned):
+            _logger.warning(
+                f"  VERSION MISMATCH: {mod} {installed} != pinned {pinned} -> force"
+            )
+            missing.append((mod, spec, True))
+            for extra in ABI_PARTNERS.get(mod, []):
+                forced_extras.add(extra)
+            continue
+
+        _logger.info(f"  OK: {mod}" + (f" {installed}" if installed else ""))
+
+    already = {spec for _, spec, _ in missing}
+    for extra in forced_extras:
+        if extra not in already:
+            mod_name = extra.split("==")[0].replace("-", "_").lower()
+            import_alias = {"faiss_cpu": "faiss", "opencv_python_headless": "cv2",
+                            "pillow": "PIL", "scikit_learn": "sklearn",
+                            "open_clip_torch": "open_clip"}
+            mod = import_alias.get(mod_name, mod_name)
+            _logger.warning(f"  ABI partner force-reinstall: {extra}")
+            missing.append((mod, extra, True))
 
     need_torch = False
     try:
@@ -93,24 +182,25 @@ def find_missing_deps() -> List[Tuple[str, str]]:
         need_torch = True
 
     if need_torch:
-        missing.insert(0, ("torch+torchvision", "__TORCH__"))
+        missing.insert(0, ("torch+torchvision", "__TORCH__", False))
 
     try:
         importlib.import_module("onnxruntime")
         if not _check_onnx():
-            missing.append(("onnxruntime", "__ONNX__"))
+            missing.append(("onnxruntime", "__ONNX__", False))
     except ImportError:
-        missing.append(("onnxruntime", "__ONNX__"))
+        missing.append(("onnxruntime", "__ONNX__", False))
 
     return missing
 
 
-def _build_pip_command(spec: str) -> List[str]:
-    """Build pip install command, platform-aware."""
+def _build_pip_command(spec: str, force_reinstall: bool = False) -> List[str]:
     base = [sys.executable, "-m", "pip", "install", "--no-warn-script-location"]
     in_venv = sys.prefix != sys.base_prefix
     if not in_venv and not IS_MACOS:
         base.append("--user")
+    if force_reinstall:
+        base += ["--force-reinstall", "--no-deps"]
 
     if spec == "__TORCH__":
         packages, index_url = get_torch_install_spec()
@@ -118,32 +208,47 @@ def _build_pip_command(spec: str) -> List[str]:
         if index_url:
             cmd += ["--index-url", index_url]
         return cmd
-
     if spec == "__ONNX__":
         return base + [get_onnx_install_spec()]
-
     return base + [spec]
 
 
-def install_with_ui(missing: List[Tuple[str, str]]):
-    """Show Tkinter progress window and install packages in background thread."""
-    import os
+def _check_attempt_guard() -> int:
+    try:
+        n = int(os.environ.get(ATTEMPT_ENV, "0"))
+    except ValueError:
+        n = 0
+    if n >= MAX_INSTALL_ATTEMPTS:
+        msg = (f"Install attempt {n} >= MAX {MAX_INSTALL_ATTEMPTS}. "
+               f"Aborting to prevent boot-loop.")
+        _logger.critical(msg)
+        sys.stderr.write(msg + "\n")
+        sys.stderr.write("Tipp: pip install -r requirements.txt --force-reinstall\n")
+        sys.exit(2)
+    return n
+
+
+def install_with_ui(missing: List[Tuple[str, str, bool]]):
     import tkinter as tk
     from tkinter import ttk
+
+    attempt = _check_attempt_guard()
 
     font = get_font_family()
     msg_queue: queue.Queue = queue.Queue()
     root = tk.Tk()
     root.title("PhotoSort AI - Installing Dependencies")
-    root.geometry("560x210")
+    root.geometry("560x230")
     root.resizable(False, False)
     root.configure(bg="#1a1a2e")
 
     tk.Label(root, text="PhotoSort AI v3", font=(font, 16, "bold"),
-             fg="#e0e0e0", bg="#1a1a2e").pack(pady=(15, 5))
+             fg="#e0e0e0", bg="#1a1a2e").pack(pady=(15, 2))
+    tk.Label(root, text=f"Install attempt {attempt + 1}/{MAX_INSTALL_ATTEMPTS}",
+             font=(font, 9), fg="#606080", bg="#1a1a2e").pack()
     status_var = tk.StringVar(value="Preparing installation...")
     tk.Label(root, textvariable=status_var, font=(font, 10),
-             fg="#a0a0c0", bg="#1a1a2e").pack(pady=(0, 4))
+             fg="#a0a0c0", bg="#1a1a2e").pack(pady=(4, 4))
     detail_var = tk.StringVar(value="")
     tk.Label(root, textvariable=detail_var, font=(font, 8),
              fg="#606080", bg="#1a1a2e").pack(pady=(0, 6))
@@ -172,14 +277,21 @@ def install_with_ui(missing: List[Tuple[str, str]]):
 
     def pip_worker():
         failed = []
-        for i, (mod, spec) in enumerate(missing):
+        for i, entry in enumerate(missing):
+            if len(entry) == 3:
+                mod, spec, force = entry
+            else:
+                mod, spec = entry
+                force = False
             display = _display_name(mod, spec)
-            msg_queue.put(("status", f"Installing {display}  ({i+1}/{len(missing)})"))
+            tag = " [force]" if force else ""
+            msg_queue.put(("status",
+                           f"Installing {display}{tag}  ({i+1}/{len(missing)})"))
             msg_queue.put(("bar", i * 100))
             msg_queue.put(("pct", int((i / len(missing)) * 100)))
-            _logger.info(f"  Installing {display} ({i+1}/{len(missing)})...")
+            _logger.info(f"  Installing {display}{tag} ({i+1}/{len(missing)})...")
 
-            cmd = _build_pip_command(spec)
+            cmd = _build_pip_command(spec, force_reinstall=force)
             proc = None
             try:
                 proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
@@ -231,8 +343,11 @@ def install_with_ui(missing: List[Tuple[str, str]]):
             if install_result["success"]:
                 status_var.set("All packages installed! Restarting...")
                 _logger.info("All dependencies installed. Restarting...")
+                env = os.environ.copy()
+                env[ATTEMPT_ENV] = str(attempt + 1)
+                os.environ[ATTEMPT_ENV] = str(attempt + 1)
                 root.after(1500, lambda: (root.destroy(),
-                    os.execv(sys.executable, [sys.executable] + sys.argv)))
+                    os.execve(sys.executable, [sys.executable] + sys.argv, env)))
             else:
                 fl = ", ".join(install_result["failed"])
                 status_var.set(f"Failed: {fl}")
@@ -246,12 +361,14 @@ def install_with_ui(missing: List[Tuple[str, str]]):
     root.mainloop()
 
     if not install_result["success"]:
-        input("FEHLER - siehe photosort_ai.log. Enter zum Beenden...")
+        sys.stderr.write(
+            "FEHLER bei der Installation - siehe errorlog.log.\n"
+            "Bitte manuell: pip install -r requirements.txt\n"
+        )
         sys.exit(1)
 
 
 def backup_packages(backup_dir: Path) -> Path:
-    """Save pip freeze to backup_config folder."""
     backup_dir.mkdir(parents=True, exist_ok=True)
     ts = datetime.now().strftime("%Y-%m-%d_%H-%M")
     path = backup_dir / f"packages_{ts}.txt"

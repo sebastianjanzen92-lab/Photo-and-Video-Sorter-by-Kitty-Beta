@@ -46,7 +46,12 @@ def main():
     from core.installer import find_missing_deps, install_with_ui
     missing = find_missing_deps()
     if missing:
-        _logger.info(f"Missing dependencies: {[s for _, s in missing]}")
+        _logger.info(
+            "Missing/broken dependencies: "
+            + ", ".join(
+                f"{e[1]}{'!' if (len(e) > 2 and e[2]) else ''}" for e in missing
+            )
+        )
         install_with_ui(missing)
         return
 

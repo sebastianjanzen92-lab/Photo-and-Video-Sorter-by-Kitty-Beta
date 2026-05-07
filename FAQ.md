@@ -12,15 +12,23 @@ No. All AI models run locally on your machine. No internet connection is needed 
 
 **What operating systems are supported?**
 
-Windows 10/11 only. macOS support is planned.
+- Windows 10/11
+- macOS 12+ (Intel and Apple Silicon — uses MPS GPU backend on M-series chips)
+- Linux (tested on Ubuntu 22.04, Fedora 38+; any glibc-based distro with Python 3.10 should work)
+
+All three platforms share one codebase. Platform-specific behaviour (GPU backend, multiprocessing context, fonts, pip wheels) is centralised in `core/platform.py`.
 
 ---
 
 ## Installation
 
-**Why exactly Python 3.10.11?**
+**Why exactly Python 3.10?**
 
-The `insightface` and `onnxruntime-gpu` packages have binary compatibility issues with Python 3.11+. Version 3.10.11 is the last tested stable combination.
+`insightface` and `onnxruntime-gpu` only ship pre-built wheels for `cp310` (CPython 3.10). Any 3.10.x patch version works — the launcher accepts the whole 3.10 line. Python 3.11+ is not supported.
+
+**The app keeps restarting and re-installing faiss-cpu in a loop. What's wrong?**
+
+You hit the v3.0.1 boot-loop: `faiss-cpu==1.8.0` was built against numpy 1.x, but a stray numpy 2.x lives in your user site-packages. As of 3.0.2 the installer detects ABI mismatches by comparing `__version__` against the pin and runs `pip install --force-reinstall --no-deps` on the offender plus its ABI partner (here: numpy 1.26.4). After 3 unsuccessful attempts the app aborts instead of looping. Manual escape hatch: `pip install -r requirements.txt --force-reinstall`.
 
 **How much disk space do I need?**
 

@@ -1,6 +1,6 @@
 # PhotoSort AI v3
 
-**AI-powered photo and video sorting for Windows.**
+**AI-powered photo and video sorting for Windows, macOS, and Linux.**
 
 PhotoSort AI analyses your photos and videos using CLIP + face recognition and automatically sorts them into your existing folder structure — no manual rules, no cloud.
 
@@ -51,9 +51,9 @@ PhotoSort AI analyses your photos and videos using CLIP + face recognition and a
 
 ## Requirements
 
-- Python 3.10.11 (exactly — [download](https://www.python.org/downloads/release/python-31011/))
-- Windows 10/11
-- NVIDIA GPU optional (speeds up indexing ~5–10×)
+- Python **3.10.x** (any patch version — `insightface` / `onnxruntime-gpu` only ship cp310 wheels, 3.11+ is **not** supported)
+- Windows 10/11, macOS 12+ (Intel or Apple Silicon), or Linux (Ubuntu 22.04 / Fedora 38+ tested)
+- GPU optional: NVIDIA (CUDA 12.1) on Win/Linux, Apple Silicon MPS on macOS — speeds up indexing ~5–10×
 
 ---
 
@@ -64,17 +64,23 @@ git clone https://github.com/DEINNAME/PhotoSortAI_v3.git
 cd PhotoSortAI_v3
 ```
 
-**Windows (recommended):**
+**Windows:**
 ```
 Double-click start.bat
 ```
 
-**Manual:**
+**macOS / Linux:**
 ```bash
-py -3.10 photosort_ai.py
+chmod +x start.sh && ./start.sh
 ```
 
-On first launch, all dependencies are installed automatically (PyTorch ~2 GB, InsightFace ~500 MB). Takes ~5–15 min depending on your connection.
+**Manual (any OS):**
+```bash
+py -3.10 photosort_ai.py        # Windows
+python3.10 photosort_ai.py      # macOS / Linux
+```
+
+On first launch, all dependencies are installed automatically (PyTorch ~2 GB, InsightFace ~500 MB). Takes ~5–15 min depending on your connection. The installer validates pinned versions and force-reinstalls ABI-incompatible packages (e.g. numpy 2.x ⇆ faiss-cpu 1.8.0) to avoid boot-loops.
 
 ---
 
@@ -130,9 +136,10 @@ Multi-threaded pipeline with adaptive resource management. RAM-first SQLite data
 ## Roadmap
 
 - [x] Batch export report as CSV/Excel
-- [ ] macOS support
+- [x] macOS / Linux support (3.0.2)
 - [ ] Drag & drop for reference folders
 - [ ] One-click installer / EXE
+- [ ] Apple Notarized DMG / Linux AppImage
 
 ---
 

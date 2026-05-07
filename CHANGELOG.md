@@ -6,6 +6,25 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [3.0.2] – 2026-05-07
+
+### Fixed
+
+- **Boot-loop on numpy 2.x** — installer detected `faiss-cpu==1.8.0` as missing because the C-extension fails to import against numpy 2.x (`AttributeError: _ARRAY_API not found`), then re-installed the same broken version on every restart. Installer now validates the *installed* version against the pinned spec and uses `pip install --force-reinstall --no-deps` on mismatch. ABI partners (faiss ⇄ numpy 1.26.4) are reinstalled together.
+- **Version-mismatch loop in general** — every `REQUIRED` entry is now imported AND its `__version__` compared to the pin; mismatches trigger a forced reinstall instead of being silently accepted.
+- **Restart loop guard** — installer aborts after `MAX_INSTALL_ATTEMPTS=3` (counter via `PSAI_INSTALL_ATTEMPT` env var) instead of restarting indefinitely.
+- **start.bat** — Python 3.10 check no longer pins to the exact patch version `3.10.11`; any `3.10.x` is accepted (ABI compatibility is at minor-version level).
+- **JSON config encoding** — project `config.json` and `settings.json` now read/write with explicit `encoding="utf-8"`; previously default codepage on Windows could corrupt non-ASCII project names.
+- **Installer UX** — failed installs no longer wait for `input()` (which blocked GUI launchers); error is written to stderr instead.
+- **Restart cleanly carries env** — switched from `os.execv` to `os.execve` so the attempt counter survives the restart.
+
+### Changed
+
+- macOS / Linux launcher (`start.sh`) is officially documented and supported (was already functional in 3.0.1).
+- Cross-platform note added to README/FAQ/Wiki: the codebase has been audited for Windows / macOS / Linux compatibility (paths via `pathlib`, subprocess without `shell=True`, multiprocessing context per OS, platform-native fonts).
+
+---
+
 ## [3.0.1] – 2026-05-07
 
 ### Fixed

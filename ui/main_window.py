@@ -294,7 +294,8 @@ class MainWindow:
             return
         proj_dir.mkdir(parents=True)
         config = {"name": name, "ref_base": "", "threshold": 75}
-        (proj_dir / "config.json").write_text(json.dumps(config, indent=2))
+        (proj_dir / "config.json").write_text(
+            json.dumps(config, indent=2, ensure_ascii=False), encoding="utf-8")
         _logger.info(f"Created project: {name}")
         self._refresh_project_menu()
         self.project_var.set(name)
@@ -345,7 +346,7 @@ class MainWindow:
         # Load config
         config_path = proj_dir / "config.json"
         if config_path.exists():
-            config = json.loads(config_path.read_text())
+            config = json.loads(config_path.read_text(encoding="utf-8"))
             self.sort_page.load_config(config)
 
         # Init AI models
@@ -371,7 +372,7 @@ class MainWindow:
         existing = {}
         if path.exists():
             try:
-                existing = json.loads(path.read_text())
+                existing = json.loads(path.read_text(encoding="utf-8"))
             except Exception:
                 pass
         for key, val in config.items():
@@ -380,7 +381,8 @@ class MainWindow:
                 existing[key] = val
             elif val or val == 0:
                 existing[key] = val
-        path.write_text(json.dumps(existing, indent=2))
+        path.write_text(
+            json.dumps(existing, indent=2, ensure_ascii=False), encoding="utf-8")
 
     def load_project_config(self) -> dict:
         """Return current project's config.json contents (or empty dict)."""
@@ -390,7 +392,7 @@ class MainWindow:
         if not path.exists():
             return {}
         try:
-            return json.loads(path.read_text())
+            return json.loads(path.read_text(encoding="utf-8"))
         except Exception:
             return {}
 
@@ -408,7 +410,7 @@ class MainWindow:
         if not cfg.exists():
             return None
         try:
-            data = json.loads(cfg.read_text())
+            data = json.loads(cfg.read_text(encoding="utf-8"))
             ref = data.get("ref_base")
             return Path(ref) if ref else None
         except Exception:
@@ -420,7 +422,7 @@ class MainWindow:
         path = self.app_dir / SETTINGS_FILE
         if path.exists():
             try:
-                settings = json.loads(path.read_text())
+                settings = json.loads(path.read_text(encoding="utf-8"))
                 last = settings.get("last_project", "")
                 if last and (self.projects_dir / last).exists():
                     self.project_var.set(last)
@@ -434,7 +436,8 @@ class MainWindow:
     def _save_settings(self):
         path = self.app_dir / SETTINGS_FILE
         settings = {"last_project": self.current_project or ""}
-        path.write_text(json.dumps(settings, indent=2))
+        path.write_text(
+            json.dumps(settings, indent=2, ensure_ascii=False), encoding="utf-8")
 
     # ─── Helpers ─────────────────────────────────────────────────────────
 
